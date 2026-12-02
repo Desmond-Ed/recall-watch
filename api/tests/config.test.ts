@@ -21,4 +21,9 @@ describe('loadConfig', () => {
     const config = loadConfig({ PORT: '3000', OPENFDA_API_KEY: '' });
     expect(config.OPENFDA_API_KEY).toBeUndefined();
   });
+
+  it('reads a non-empty OPENFDA_API_KEY', () => {
+    const config = loadConfig({ PORT: '3000', OPENFDA_API_KEY: 'test-key' });
+    expect(config.OPENFDA_API_KEY).toBe('test-key');
+  });
 });
