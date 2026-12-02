@@ -63,3 +63,29 @@ Entries use this format:
 - **Decision:** Use separate TypeScript configurations for checking source and tests versus emitting the API build.
 - **Reason:** Tests are type-checked without being included in the production output.
 - **Alternatives:** Use one TypeScript configuration for both checking and building.
+
+## 2026-12-02
+
+- **Date:** 2026-12-02
+- **Decision:** Keep `OPENFDA_API_KEY` optional and use a default page size of 1000.
+- **Reason:** Live checks with curl.exe showed that a keyless request with `limit=1000` returned HTTP 200 and a keyless request with no limit returned HTTP 200 with a default page size of 1. The official authentication page says an API key is required, but the live keyless calls succeeded today. A default of 1000 reduces the number of requests while staying within the documented maximum.
+- **Alternatives:** Require an API key for every call; default to 100 records without a key.
+- **Sources:** https://open.fda.gov/apis/authentication and https://open.fda.gov/apis/query-parameters
+
+- **Date:** 2026-12-02
+- **Decision:** Treat `recall_number` as a string, use `product_description` for quoted user search terms, and build date ranges as `report_date:[YYYYMMDD+TO+YYYYMMDD]`.
+- **Reason:** The searchable fields page lists `product_description`. A live escaped quote search returned HTTP 404 with the standard no matches body, so the request was accepted. A live date range search with `+TO+` returned HTTP 200 and `meta.results.total` of 829. A space must become `+` in the request URL, not `%2B`.
+- **Alternatives:** Build raw search expressions by string concatenation; use `%20` for spaces in date ranges.
+- **Sources:** https://open.fda.gov/apis/drug/enforcement/searchable-fields/ and https://open.fda.gov/apis/query-syntax/
+
+- **Date:** 2026-12-02
+- **Decision:** Follow the `Link` header for paging, keep `skip` absent or 0 when using `search_after`, and add `api_key` back as the first parameter if a next URL does not contain it.
+- **Reason:** The official paging page says `skip` and `search_after` must not be used together. A live `limit=1` response included `skip=0` in its next URL. The next URL did not include `api_key` because no key was sent. The behaviour of a Link URL when a key is sent is not verified. Adding a missing key back is a defensive rule for that case.
+- **Alternatives:** Use `skip` paging only; trust next URLs without checking the host or key.
+- **Sources:** https://open.fda.gov/apis/paging
+
+- **Date:** 2026-12-02
+- **Decision:** Record the live openFDA behaviour used by the client as of 2026-12-02.
+- **Reason:** Keyless `limit=1000` returned HTTP 200. Keyless `limit=5` returned HTTP 200. Keyless no-limit returned HTTP 200 with default `limit` 1. `limit=1001` returned HTTP 400 with code `BAD_REQUEST`. `skip=25001` returned HTTP 400 with code `BAD_REQUEST`. A no-match search returned HTTP 404 with body `{"error":{"code":"NOT_FOUND","message":"No matches found!"}}`. The unfiltered `meta.results.total` was 18202 measured today. No rate-limit headers were present on the `limit=1` response. The exact `Link` URL with a configured API key is not verified.
+- **Alternatives:** Rely only on documentation; assume rate-limit headers exist.
+- **Sources:** https://open.fda.gov/apis/authentication, https://open.fda.gov/apis/query-parameters, https://open.fda.gov/apis/paging, https://open.fda.gov/apis/drug/enforcement/, and https://open.fda.gov/apis/drug/enforcement/searchable-fields/
