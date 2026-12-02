@@ -68,7 +68,7 @@ Entries use this format:
 
 - **Date:** 2026-12-02
 - **Decision:** Keep `OPENFDA_API_KEY` optional and use a default page size of 1000.
-- **Reason:** Live checks with curl.exe showed that a keyless request with `limit=1000` returned HTTP 200 and a keyless request with no limit returned HTTP 200 with a default page size of 1. The official authentication page says an API key is required, but the live keyless calls succeeded today. A default of 1000 reduces the number of requests while staying within the documented maximum.
+- **Reason:** Live checks with curl.exe showed that a keyless request with `limit=1000` returned HTTP 200 and a keyless request with no limit returned HTTP 200 with a default page size of 1. The official authentication page says an API key is required, but the live keyless calls succeeded today. A default of 1000 reduces the number of requests while staying within the documented maximum. A live smoke run that sent the example placeholder as a key returned HTTP 403 with code `API_KEY_INVALID`, so the example file now leaves the optional value blank.
 - **Alternatives:** Require an API key for every call; default to 100 records without a key.
 - **Sources:** https://open.fda.gov/apis/authentication and https://open.fda.gov/apis/query-parameters
 
@@ -89,3 +89,15 @@ Entries use this format:
 - **Reason:** Keyless `limit=1000` returned HTTP 200. Keyless `limit=5` returned HTTP 200. Keyless no-limit returned HTTP 200 with default `limit` 1. `limit=1001` returned HTTP 400 with code `BAD_REQUEST`. `skip=25001` returned HTTP 400 with code `BAD_REQUEST`. A no-match search returned HTTP 404 with body `{"error":{"code":"NOT_FOUND","message":"No matches found!"}}`. The unfiltered `meta.results.total` was 18202 measured today. No rate-limit headers were present on the `limit=1` response. The exact `Link` URL with a configured API key is not verified.
 - **Alternatives:** Rely only on documentation; assume rate-limit headers exist.
 - **Sources:** https://open.fda.gov/apis/authentication, https://open.fda.gov/apis/query-parameters, https://open.fda.gov/apis/paging, https://open.fda.gov/apis/drug/enforcement/, and https://open.fda.gov/apis/drug/enforcement/searchable-fields/
+
+- **Date:** 2026-12-02
+- **Decision:** Make `center_classification_date` optional in the response schema and allow `recall_number` to be an empty string at this layer.
+- **Reason:** A live recent page with `limit=5` and `sort=report_date:desc` contained one record with no `center_classification_date` and one record with `recall_number` set to an empty string. The saved fixture did not contain either case. Phase 3 mapping must decide how to handle an empty `recall_number`.
+- **Alternatives:** Fail the whole page when a field is missing; require a non-empty `recall_number` and reject the record at the client layer.
+- **Sources:** https://api.fda.gov/drug/enforcement.json?sort=report_date%3Adesc&limit=5
+
+- **Date:** 2026-12-02
+- **Decision:** Use `AbortSignal.timeout` with a 15000 ms timeout, allow 4 attempts, and retry only HTTP 429, HTTP 5xx and network or timeout errors. Use exponential backoff with equal jitter starting at 500 ms, and cap any `Retry-After` value at 30000 ms.
+- **Reason:** These rules keep one slow request from blocking a sync, recover from temporary openFDA or network errors, and avoid sleeping for an hour when a server sends a very large `Retry-After`. HTTP 400, 401 and 403 are not retried because repeating the same request will not fix them. A 404 with the exact `NOT_FOUND` and `No matches found!` body is returned as an empty page.
+- **Alternatives:** No retries; fixed retry delays; retry every non-2xx response; follow `Retry-After` without a cap.
+- **Sources:** https://open.fda.gov/apis/paging and a live 404 response from https://api.fda.gov/drug/enforcement.json
