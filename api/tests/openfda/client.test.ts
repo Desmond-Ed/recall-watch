@@ -232,6 +232,28 @@ describe('openFDA retries', () => {
     expect(sleeps).toEqual([2000]);
   });
 
+  it('uses growing delays for repeated 429 responses without Retry-After', async () => {
+    const sleeps: number[] = [];
+    const { fetchFn, calls } = sequenceFetch([
+      () => errorResponse(429, 'RATE_LIMITED', 'slow down'),
+      () => errorResponse(429, 'RATE_LIMITED', 'slow down'),
+      fixtureResponse,
+    ]);
+    const client = createOpenFdaClient({
+      fetchFn,
+      maxAttempts: 3,
+      randomFn: () => 0.5,
+      sleepFn: async (milliseconds) => {
+        sleeps.push(milliseconds);
+      },
+    });
+
+    await client.fetchRecallsPage({ limit: 1 });
+
+    expect(calls).toHaveLength(3);
+    expect(sleeps).toEqual([375, 750]);
+  });
+
   it('caps a huge Retry-After value', async () => {
     const sleeps: number[] = [];
     const { fetchFn } = sequenceFetch([
