@@ -33,7 +33,7 @@ export const openFdaRecallSchema = z.looseObject({
   product_quantity: z.string(),
   reason_for_recall: z.string(),
   recall_initiation_date: z.string(),
-  center_classification_date: z.string(),
+  center_classification_date: z.string().optional(),
   termination_date: z.string().optional(),
   report_date: z.string(),
   code_info: z.string(),

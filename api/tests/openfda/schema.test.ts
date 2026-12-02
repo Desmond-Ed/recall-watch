@@ -26,9 +26,11 @@ describe('openFDA schemas', () => {
     );
 
     expect(recordWithoutOptionalFields).toBeDefined();
+    delete response.results[0]!.center_classification_date;
     const parsed = openFdaResponseSchema.parse(response);
 
     expect(parsed.results).toHaveLength(5);
+    expect(parsed.results[0]!.center_classification_date).toBeUndefined();
     expect(parsed.results.some((record) => record.termination_date === undefined)).toBe(true);
     expect(parsed.results.some((record) => record.more_code_info === undefined)).toBe(true);
   });
