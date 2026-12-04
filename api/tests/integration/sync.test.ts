@@ -1,0 +1,142 @@
+import type pg from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createPostgresSyncStore } from '../../src/recalls/postgresSyncStore.js';
+import { countRecalls } from '../../src/recalls/repository.js';
+import type { OpenFdaClient, RecallsPage } from '../../src/services/openfda/client.js';
+import type { OpenFdaRecall } from '../../src/services/openfda/types.js';
+import { runSync, type SyncLogger } from '../../src/services/sync.js';
+import { cloneFixtureRecord } from '../helpers/fixtures.js';
+import { createTestPool, migrateTestDatabaseUp, resetTestDatabase } from './helpers.js';
+
+let pool: pg.Pool;
+
+function page(records: OpenFdaRecall[], nextUrl: string | null = null): RecallsPage {
+  return { results: records, total: records.length, nextUrl };
+}
+
+function makeClient(pages: RecallsPage[]): OpenFdaClient {
+  let nextIndex = 0;
+  return {
+    async fetchRecallsPage() {
+      const first = pages[0];
+      if (!first) {
+        throw new Error('fake client has no first page');
+      }
+      nextIndex = 1;
+      return first;
+    },
+    async fetchNextPage() {
+      const next = pages[nextIndex];
+      if (!next) {
+        throw new Error('fake client has no next page');
+      }
+      nextIndex += 1;
+      return next;
+    },
+  };
+}
+
+function makeLogger(): SyncLogger {
+  return { info: vi.fn(), warn: vi.fn(), debug: vi.fn() };
+}
+
+interface LatestRun {
+  status: string;
+  fetched_count: number;
+  upserted_count: number;
+  skipped_count: number;
+  error_message: string | null;
+}
+
+async function latestRun(): Promise<LatestRun> {
+  const result = await pool.query<LatestRun>(
+    `SELECT status, fetched_count, upserted_count, skipped_count, error_message
+       FROM sync_runs
+      ORDER BY id DESC
+      LIMIT 1`,
+  );
+  const row = result.rows[0];
+  if (!row) {
+    throw new Error('Expected a sync run row');
+  }
+  return row;
+}
+
+beforeAll(async () => {
+  pool = createTestPool();
+  await resetTestDatabase(pool);
+  await migrateTestDatabaseUp();
+});
+
+beforeEach(async () => {
+  await pool.query('TRUNCATE sync_runs, recalls RESTART IDENTITY');
+});
+
+afterAll(async () => {
+  await pool.end();
+});
+
+describe('sync integration', () => {
+  it('records a failed run with a sanitised error message', async () => {
+    const secret = 'postgresql://user:topsecret@localhost:5434/recall_watch_test';
+    const client: OpenFdaClient = {
+      async fetchRecallsPage() {
+        throw new Error(`upstream failed for ${secret}`);
+      },
+      async fetchNextPage() {
+        throw new Error('unused');
+      },
+    };
+    const store = createPostgresSyncStore(pool);
+
+    await expect(
+      runSync({ client, store, logger: makeLogger(), redactValues: [secret] }),
+    ).rejects.toThrow('upstream failed');
+
+    const run = await latestRun();
+    expect(run.status).toBe('failed');
+    expect(run.error_message).toContain('upstream failed');
+    expect(run.error_message).not.toContain('topsecret');
+    expect(run.error_message).not.toContain(secret);
+    expect(run.fetched_count).toBe(0);
+  });
+
+  it('records fetched, upserted and skipped counts across two pages', async () => {
+    const skipped = cloneFixtureRecord(1);
+    skipped.recall_number = '';
+    const client = makeClient([
+      page([cloneFixtureRecord(0), skipped], 'https://next-page'),
+      page([cloneFixtureRecord(2)]),
+    ]);
+    const logger = makeLogger();
+    const store = createPostgresSyncStore(pool);
+
+    const summary = await runSync({ client, store, logger });
+
+    expect(summary).toMatchObject({ fetched: 3, upserted: 2, skipped: 1, pages: 2 });
+    expect(await countRecalls(pool)).toBe(2);
+
+    const run = await latestRun();
+    expect(run).toMatchObject({
+      status: 'success',
+      fetched_count: 3,
+      upserted_count: 2,
+      skipped_count: 1,
+      error_message: null,
+    });
+  });
+
+  it('leaves the row count unchanged when the same pages sync twice', async () => {
+    const client = makeClient([
+      page([cloneFixtureRecord(0), cloneFixtureRecord(1)], 'https://next-page'),
+      page([cloneFixtureRecord(2)]),
+    ]);
+    const store = createPostgresSyncStore(pool);
+
+    await runSync({ client, store, logger: makeLogger() });
+    expect(await countRecalls(pool)).toBe(3);
+
+    await runSync({ client, store, logger: makeLogger() });
+    expect(await countRecalls(pool)).toBe(3);
+  });
+});
