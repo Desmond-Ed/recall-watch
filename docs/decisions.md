@@ -101,3 +101,62 @@ Entries use this format:
 - **Reason:** These rules keep one slow request from blocking a sync, recover from temporary openFDA or network errors, and avoid sleeping for an hour when a server sends a very large `Retry-After`. HTTP 400, 401 and 403 are not retried because repeating the same request will not fix them. A 404 with the exact `NOT_FOUND` and `No matches found!` body is returned as an empty page.
 - **Alternatives:** No retries; fixed retry delays; retry every non-2xx response; follow `Retry-After` without a cap.
 - **Sources:** https://open.fda.gov/apis/paging and a live 404 response from https://api.fda.gov/drug/enforcement.json
+
+## 2026-12-04
+
+- **Date:** 2026-12-04
+- **Decision:** Use `recalls.id bigint generated always as identity` as the primary key and `recall_number text NOT NULL UNIQUE` as the natural unique key.
+- **Reason:** A full live audit on 2026-12-04 found 18202 records over 19 pages. The `recall_number` field was missing on 0 records, empty on 1 record, and whitespace-only on 0 records. There were 18201 non-empty values, 0 duplicated non-empty values and 0 duplicated rows. The measured empty count is small, and the default key decision applies without a further question.
+- **Alternatives:** Use `event_id` as the key; use a composite key; stop and ask for a different key.
+- **Measurement command:** `npm run openfda:audit` from the `api` directory.
+
+- **Date:** 2026-12-04
+- **Decision:** Skip records with a missing or empty `recall_number`, count them, and never insert them. Log the skipped count in the sync summary and log `event_id` only at debug level.
+- **Reason:** The measured dataset has one empty key on 2026-12-04. A recall without a source key cannot be matched safely on a repeat sync. The raw record would add a row that changes on every run, so skipping is the honest choice. Do not log full records.
+- **Alternatives:** Insert a synthetic key; insert the empty string once; abort the sync on the first empty key.
+
+- **Date:** 2026-12-04
+- **Decision:** Keep the Phase 2 strict record schema and page level validation, because the full live audit found 0 schema failures.
+- **Reason:** Every one of the 18202 records parsed with `openFdaRecallSchema` on 2026-12-04, so no field needed to be made optional or looser. A future record that breaks the schema would still fail its page and abort the sync. That risk is recorded here and is not hidden. Individual record validation was therefore not added in this phase.
+- **Alternatives:** Make every field optional; change the client to validate records one by one now.
+
+- **Date:** 2026-12-04
+- **Decision:** Use `search_after` paging through the Link header and do not add date windows for the full sync.
+- **Reason:** The Phase 2 client already follows the Link header and does not send `skip` with `search_after`, so the 25000 skip cap does not apply. A full sync was measured at 19 requests, well below the keyless limit of 1000 requests per day. Date windows were only needed to work around the skip cap, so they are not used.
+- **Alternatives:** Use `skip` paging with date windows; use a fixed date range for every sync.
+
+- **Date:** 2026-12-04
+- **Decision:** Use `node-pg-migrate` 9.0.1 with the plain SQL loader and the programmatic runner. The version was published and the package metadata showed `time.modified` as 2026-12-03. The package requires Node 20.11 or higher, and this project uses Node 26. The SQL loader uses `-- Up Migration` and `-- Down Migration` marker comments.
+- **Reason:** The tool is maintained and fits the fixed stack. SQL migrations keep the schema explicit and easy to defend in an interview. The runner is called from a small `tsx` script that loads the repository `.env` with the existing helper, so Windows works without `cross-env`.
+- **Alternatives:** Write a custom SQL file runner; use the CLI binary directly; use an ORM migration system.
+- **Sources:** https://salsita.github.io/node-pg-migrate/api and https://salsita.github.io/node-pg-migrate/migration-loading-strategies
+
+- **Date:** 2026-12-04
+- **Decision:** Create the `pg_trgm` extension inside migration 0001 and add a trigram GIN index on `recalls.search_text`. The down migration drops the index with the table and then drops the extension.
+- **Reason:** The pinned `postgres:17-alpine` image accepted `CREATE EXTENSION IF NOT EXISTS pg_trgm`. The test database showed `pg_trgm` in `pg_extension` and `recalls_search_text_trgm_idx` in `pg_indexes` after migration. This project uses a dedicated local database, so dropping the extension on a down migration is acceptable.
+- **Alternatives:** Assume the extension exists; create it in a separate migration; leave the extension behind after a down migration.
+
+- **Date:** 2026-12-04
+- **Decision:** Upsert in chunks of 100 rows and wrap each openFDA page in one transaction. The insert has 26 columns, so 100 rows use 26 times 100 equals 2600 parameters per statement. This is far below the PostgreSQL limit of 65535 parameters.
+- **Reason:** One transaction per page keeps a partially failed page from leaving half a page of rows behind. The 100 row chunk keeps SQL statements readable and short. The upsert uses `ON CONFLICT (recall_number) DO UPDATE`, sets every mutable column from `EXCLUDED`, and sets `updated_at = now()`. `created_at` is left alone.
+- **Alternatives:** One transaction for the whole sync; one transaction per chunk; one row per statement.
+
+- **Date:** 2026-12-04
+- **Decision:** Map `YYYYMMDD` dates to `YYYY-MM-DD`, convert empty strings to null, keep real text such as `N/A`, take brand and generic names from `openfda`, and build `search_text` from the lowercased, trimmed and space-collapsed brand names, generic names, recalling firm and product description.
+- **Reason:** The real dataset uses `YYYYMMDD` strings and contains empty strings and `N/A`. Real calendar checks reject values such as `20261345` and `20260231`. `search_text` never contains the word `null` because missing parts are replaced with empty strings before joining. The raw record is stored unchanged in `raw`.
+- **Alternatives:** Let PostgreSQL parse the source strings directly; store `N/A` as null; build `search_text` from every column.
+
+- **Date:** 2026-12-04
+- **Decision:** Reuse the `recall_watch_test` database created by `docker/init-test-db.sql`. Integration tests drop the project tables and `pgmigrations`, run the migrations, and create their own pool from `TEST_DATABASE_URL`. They run with `npm run test:integration`, which uses a separate Vitest config so `npm test` still works without a database.
+- **Reason:** This follows the Phase 0 test database approach and keeps test data away from development data. Dropping and recreating the schema at the start of each file makes the tests repeatable.
+- **Alternatives:** Create a new database per test run; use a temporary schema; use transactions only.
+
+- **Date:** 2026-12-04
+- **Decision:** Record the measured sync results without making speed claims beyond them.
+- **Reason:** On 2026-12-04, `npm run sync -- --max=200` fetched 200 records, upserted 199 and skipped 1, leaving 199 rows. A second identical run left the count at 199. A full `npm run sync` measured on my machine on 2026-12-04 with `Measure-Command { npm run sync }` took 28.610 seconds, fetched 18202, upserted 18201 and skipped 1. A second full sync left the table at 18201 rows with a newest `report_date` of 2026-11-25. These numbers describe one local run and are not a general performance claim.
+- **Alternatives:** Report no timings; report timings without the command and date.
+
+- **Date:** 2026-12-04
+- **Decision:** Add only `pg`, `@types/pg` and `node-pg-migrate`. `pg` is the PostgreSQL client and pool, `@types/pg` provides its TypeScript types, and `node-pg-migrate` runs the SQL migrations.
+- **Reason:** These are the approved dependencies for this phase. No ORM, HTTP endpoint, web code, CI or scheduled job was added.
+- **Alternatives:** Use an ORM and its migration tool; use a custom database client.
