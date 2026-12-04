@@ -31,3 +31,14 @@ export function loadConfig(source: Record<string, string | undefined> = process.
   }
   return result.data;
 }
+
+export function getRequiredDatabaseUrl(
+  config: Config,
+  key: 'DATABASE_URL' | 'TEST_DATABASE_URL' = 'DATABASE_URL',
+): string {
+  const value = config[key];
+  if (!value) {
+    throw new Error(`${key} is required. Add it to the repository .env file.`);
+  }
+  return value;
+}
