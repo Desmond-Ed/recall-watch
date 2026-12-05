@@ -1,0 +1,98 @@
+name: refresh-demo
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: recall_watch
+          POSTGRES_PASSWORD: refresh_password
+          POSTGRES_DB: recall_watch
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U recall_watch -d recall_watch"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    env:
+      DATABASE_URL: postgresql://recall_watch:refresh_password@127.0.0.1:5432/recall_watch
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node for the API
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+
+      - name: Install API dependencies
+        working-directory: api
+        run: npm ci
+
+      - name: Apply database migrations
+        working-directory: api
+        run: npm run migrate:up
+
+      - name: Sync openFDA recalls
+        working-directory: api
+        env:
+          OPENFDA_API_KEY: ${{ secrets.OPENFDA_API_KEY }}
+        run: npm run sync
+
+      - name: Export the demo snapshot
+        working-directory: api
+        run: npm run snapshot
+
+      - name: Set up Node for the web app
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Build the demo site
+        working-directory: web
+        run: npm run build:demo -- --base=/recall-watch/
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v6
+
+      - name: Upload the demo site
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: web/dist
+
+      - name: Deploy GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
