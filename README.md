@@ -63,7 +63,50 @@ npm test
 ```
 
 To repeat the full dataset audit that informed the Phase 3 decisions, run
-`npm run openfda:audit`. It fetches the full dataset in pages.
+`npm run openfda:audit`. It fetches the full dataset in pages and also counts
+missing and empty brand and generic names.
+
+## Read API
+
+Start the API after the database is running and the schema is applied:
+
+```bash
+npm run dev
+```
+
+The server reads `PORT` and `DATABASE_URL` from `.env`. Routes implemented so
+far:
+
+- `GET /health` checks the database and returns `200` when it is up or `503`
+  with `status: "degraded"` when it is down.
+- `GET /recalls?drug=&classification=&status=&since=&page=&pageSize=` searches
+  and pages through recalls. `page` starts at 1, `pageSize` defaults to 20 and
+  is capped at 100. A drug term is matched against brand names, generic names,
+  recalling firm and product description.
+- `GET /recalls/:recallNumber` returns one recall or a `404` in the standard
+  error shape.
+- `GET /drugs/:name/summary` returns counts by classification and status plus
+  the five newest matching recalls.
+
+Every response uses camelCase field names. Errors use
+`{ "error": { "code": "...", "message": "..." } }`.
+
+Examples:
+
+```bash
+curl "http://localhost:3000/health"
+curl "http://localhost:3000/recalls?drug=semaglutide&pageSize=5"
+curl "http://localhost:3000/recalls/D-321-2016"
+curl "http://localhost:3000/drugs/semaglutide/summary"
+```
+
+The API contract is in `docs/openapi.yaml`. Lint it with the free Redocly CLI:
+
+```bash
+npm run openapi:lint
+```
+
+The API is read only in this phase. The watch list is not implemented yet.
 
 ## Disclaimer
 

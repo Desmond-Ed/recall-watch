@@ -118,17 +118,17 @@ Node (current LTS), TypeScript strict, Express, Zod, pg with plain SQL, node-pg-
 
 ### Phase 5: Read API and contract
 
-- [ ] 5.1 Extend `openfda:audit` to count empty `brand_names` and `generic_names`, record the result in `docs/decisions.md`
-- [ ] 5.2 Reusable Zod validation middleware
-- [ ] 5.3 `GET /recalls` (`drug`, `classification`, `status`, `since`, `page`, `pageSize`)
-- [ ] 5.4 `GET /recalls/:recallNumber` (404 in the standard error shape)
-- [ ] 5.5 `GET /drugs/:name/summary`
-- [ ] 5.6 `/health` database check (503 degraded when unreachable)
-- [ ] 5.7 `docs/openapi.yaml` written in this phase and linted with a free tool
-- [ ] 5.8 Supertest tests including the single-quote search case and empty result case
-- [ ] 5.9 `EXPLAIN ANALYZE` for the search query on the full dataset, recorded with the command
+- [x] 5.1 Extend `openfda:audit` to count empty `brand_names` and `generic_names`, record the result in `docs/decisions.md`
+- [x] 5.2 Reusable Zod validation middleware
+- [x] 5.3 `GET /recalls` (`drug`, `classification`, `status`, `since`, `page`, `pageSize`)
+- [x] 5.4 `GET /recalls/:recallNumber` (404 in the standard error shape)
+- [x] 5.5 `GET /drugs/:name/summary`
+- [x] 5.6 `/health` database check (503 degraded when unreachable)
+- [x] 5.7 `docs/openapi.yaml` written in this phase and linted with a free tool
+- [x] 5.8 Supertest tests including the single-quote search case and empty result case
+- [x] 5.9 `EXPLAIN ANALYZE` for the search query on the full dataset, recorded with the command
 - [ ] 5.10 Defend it: write the search SQL by hand first
-- [ ] Phase report and interview explanation done
+- [x] Phase report and interview explanation done
 
 ### Phase 6: Thin web slice
 

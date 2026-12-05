@@ -1,0 +1,7 @@
+extends:
+  - recommended
+rules:
+  # The API runs locally only, so the server URL is intentionally localhost.
+  no-server-example.com: off
+  # The health endpoint takes no parameters, so a 4xx response is not meaningful.
+  operation-4xx-response: off

@@ -10,6 +10,7 @@ const scriptEnvSchema = z.object({
 
 const envSchema = scriptEnvSchema.extend({
   PORT: z.coerce.number().int().min(1).max(65535),
+  DATABASE_URL: z.string().min(1),
 });
 
 export type ScriptConfig = z.infer<typeof scriptEnvSchema>;

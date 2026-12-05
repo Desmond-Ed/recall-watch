@@ -1,0 +1,430 @@
+openapi: 3.0.3
+info:
+  title: recall-watch API
+  version: 0.1.0
+  description: |
+    Read API for drug recall records copied from the free openFDA drug
+    enforcement dataset into PostgreSQL.
+
+    This is an information tool, not medical advice. openFDA recall data does
+    not prove harm.
+
+    This file describes the API implemented in Phase 5. It is not a claim that
+    the project is production ready.
+  license:
+    name: MIT
+    url: https://opensource.org/license/mit
+servers:
+  - url: http://localhost:3000
+    description: Local development server
+security: []
+tags:
+  - name: health
+    description: Service and database health
+  - name: recalls
+    description: Drug recall search and detail
+  - name: drugs
+    description: Per-drug recall summaries
+paths:
+  /health:
+    get:
+      tags: [health]
+      operationId: getHealth
+      summary: Report service and database health
+      responses:
+        '200':
+          description: The API is running and the database check passed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+        '503':
+          description: The API is running but the database check failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+  /recalls:
+    get:
+      tags: [recalls]
+      operationId: listRecalls
+      summary: Search and page through recalls
+      description: |
+        Results are ordered by report date descending, then recall number
+        ascending. A drug term is matched against the lowercased search text
+        built from brand names, generic names, recalling firm and product
+        description. LIKE wildcards in the term are treated literally.
+      parameters:
+        - $ref: '#/components/parameters/DrugQuery'
+        - $ref: '#/components/parameters/ClassificationQuery'
+        - $ref: '#/components/parameters/StatusQuery'
+        - $ref: '#/components/parameters/SinceQuery'
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/PageSizeQuery'
+      responses:
+        '200':
+          description: A page of matching recalls.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecallListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /recalls/{recallNumber}:
+    get:
+      tags: [recalls]
+      operationId: getRecall
+      summary: Get one recall by recall number
+      parameters:
+        - $ref: '#/components/parameters/RecallNumberPath'
+      responses:
+        '200':
+          description: The matching recall.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecallDetailResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /drugs/{name}/summary:
+    get:
+      tags: [drugs]
+      operationId: getDrugSummary
+      summary: Summarise recalls that match a drug term
+      description: |
+        The name is matched the same way as the drug query on /recalls. Counts
+        include only stored recalls that match the term.
+      parameters:
+        - $ref: '#/components/parameters/DrugNamePath'
+      responses:
+        '200':
+          description: A summary for the drug term, including the five newest matches.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DrugSummaryResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+components:
+  parameters:
+    DrugQuery:
+      name: drug
+      in: query
+      required: false
+      description: Text matched against the stored search text.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+    ClassificationQuery:
+      name: classification
+      in: query
+      required: false
+      description: Exact classification match, case insensitive.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 100
+    StatusQuery:
+      name: status
+      in: query
+      required: false
+      description: Exact status match, case insensitive.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 100
+    SinceQuery:
+      name: since
+      in: query
+      required: false
+      description: Only recalls with a report date on or after this date.
+      schema:
+        type: string
+        format: date
+        example: '2025-01-01'
+    PageQuery:
+      name: page
+      in: query
+      required: false
+      description: One-based page number.
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    PageSizeQuery:
+      name: pageSize
+      in: query
+      required: false
+      description: Number of recalls per page.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    RecallNumberPath:
+      name: recallNumber
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        example: D-321-2016
+    DrugNamePath:
+      name: name
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        example: Semaglutide
+  responses:
+    BadRequest:
+      description: The request parameters did not pass validation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: The requested resource does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    InternalError:
+      description: An unexpected server error occurred.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              example: NOT_FOUND
+            message:
+              type: string
+              example: Recall not found
+    Pagination:
+      type: object
+      required: [page, pageSize, total, totalPages]
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        pageSize:
+          type: integer
+          minimum: 1
+        total:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+    RecallListItem:
+      type: object
+      required:
+        - recallNumber
+        - brandNames
+        - genericNames
+        - updatedAt
+      properties:
+        recallNumber:
+          type: string
+        eventId:
+          type: string
+          nullable: true
+        status:
+          type: string
+          nullable: true
+        classification:
+          type: string
+          nullable: true
+        productType:
+          type: string
+          nullable: true
+        recallingFirm:
+          type: string
+          nullable: true
+        productDescription:
+          type: string
+          nullable: true
+        reasonForRecall:
+          type: string
+          nullable: true
+        distributionPattern:
+          type: string
+          nullable: true
+        brandNames:
+          type: array
+          items:
+            type: string
+        genericNames:
+          type: array
+          items:
+            type: string
+        city:
+          type: string
+          nullable: true
+        state:
+          type: string
+          nullable: true
+        country:
+          type: string
+          nullable: true
+        recallInitiationDate:
+          type: string
+          format: date
+          nullable: true
+        centerClassificationDate:
+          type: string
+          format: date
+          nullable: true
+        terminationDate:
+          type: string
+          format: date
+          nullable: true
+        reportDate:
+          type: string
+          format: date
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+    RecallDetail:
+      allOf:
+        - $ref: '#/components/schemas/RecallListItem'
+        - type: object
+          required: [createdAt]
+          properties:
+            productQuantity:
+              type: string
+              nullable: true
+            codeInfo:
+              type: string
+              nullable: true
+            moreCodeInfo:
+              type: string
+              nullable: true
+            initialFirmNotification:
+              type: string
+              nullable: true
+            voluntaryMandated:
+              type: string
+              nullable: true
+            openfda:
+              type: object
+              additionalProperties: true
+              nullable: true
+            createdAt:
+              type: string
+              format: date-time
+    RecallListResponse:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/RecallListItem'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+    RecallDetailResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/RecallDetail'
+    ClassificationCount:
+      type: object
+      required: [classification, count]
+      properties:
+        classification:
+          type: string
+          nullable: true
+        count:
+          type: integer
+          minimum: 0
+    StatusCount:
+      type: object
+      required: [status, count]
+      properties:
+        status:
+          type: string
+          nullable: true
+        count:
+          type: integer
+          minimum: 0
+    DrugSummary:
+      type: object
+      required:
+        - drug
+        - total
+        - earliestReportDate
+        - latestReportDate
+        - byClassification
+        - byStatus
+        - recentRecalls
+      properties:
+        drug:
+          type: string
+        total:
+          type: integer
+          minimum: 0
+        earliestReportDate:
+          type: string
+          format: date
+          nullable: true
+        latestReportDate:
+          type: string
+          format: date
+          nullable: true
+        byClassification:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClassificationCount'
+        byStatus:
+          type: array
+          items:
+            $ref: '#/components/schemas/StatusCount'
+        recentRecalls:
+          type: array
+          items:
+            $ref: '#/components/schemas/RecallListItem'
+    DrugSummaryResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/DrugSummary'
+    HealthResponse:
+      type: object
+      required: [status, database, uptimeSeconds, time]
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded]
+        database:
+          type: string
+          enum: [up, down]
+        uptimeSeconds:
+          type: integer
+          minimum: 0
+        time:
+          type: string
+          format: date-time

@@ -1,5 +1,6 @@
 import { createApp } from './app.js';
-import { loadConfig } from './config.js';
+import { getRequiredDatabaseUrl, loadConfig } from './config.js';
+import { createPool } from './db/pool.js';
 import { loadRepoEnv } from './env.js';
 import { createLogger } from './logger.js';
 
@@ -13,8 +14,10 @@ try {
   process.exit(1);
 }
 
+const databaseUrl = getRequiredDatabaseUrl(config);
 const logger = createLogger(config);
-const app = createApp({ logger });
+const pool = createPool(databaseUrl, logger);
+const app = createApp({ logger, db: pool });
 
 app.listen(config.PORT, (error?: Error) => {
   if (error) {
