@@ -46,8 +46,10 @@ npm run sync -- --since=2026-01-01
 
 The sync pages through openFDA with the Link header and `search_after`, and it
 upserts by `recall_number`. Running it again is safe and does not duplicate
-rows. Records with an empty `recall_number` are skipped and counted. A full sync
-is implemented. Scheduled or automatic sync is not implemented.
+rows. Records with an empty `recall_number` are skipped and counted. Records
+that fail per-record validation are rejected and counted in
+`sync_runs.rejected_count`. A scheduled refresh workflow is defined in
+`.github/workflows/refresh.yml` but has not run yet.
 
 Apply migrations to the test database and run the integration tests:
 
@@ -138,7 +140,45 @@ npm test
 npm run build
 ```
 
-The dashboard is not deployed. A public snapshot demo is planned for Phase 7. The watch list is not implemented yet.
+The dashboard is not deployed yet. The snapshot demo workflow is defined, but
+GitHub Pages has not been enabled and the workflow has not run. The watch list
+is not implemented yet.
+
+## Snapshot demo
+
+The public demo is planned to use the same sync pipeline, then export the
+database to static JSON so it can be hosted on GitHub Pages for free. It is not
+live yet.
+
+From the `api` directory, after the database is populated:
+
+```bash
+npm run snapshot
+```
+
+This writes `web/public/snapshot/recalls.json` and `meta.json`. The snapshot
+folder is git-ignored because it is generated data. A local run on 2026-12-05
+wrote 18,201 records and 21,217,799 bytes of recall JSON. That is one measured
+result on that date, not a general performance claim.
+
+From the `web` directory:
+
+```bash
+npm run build:demo
+npm run preview
+```
+
+The demo build selects the static adapter, shows a "Static snapshot" banner
+with the snapshot date and record count, and does not call the live API. The
+snapshot leaves out the `openfda` object because the dashboard does not display
+it.
+
+The scheduled job in `.github/workflows/refresh.yml` runs every Monday at 06:00
+UTC and can also be started manually. It starts PostgreSQL, applies migrations,
+syncs openFDA, writes the snapshot, builds the demo and deploys GitHub Pages.
+To enable Pages, open the repository on GitHub, go to Settings, then Pages, and
+set Build and deployment to Source: GitHub Actions. Until that is done and the
+workflow runs successfully, no live link is recorded here.
 
 ## Disclaimer
 

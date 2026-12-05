@@ -143,12 +143,12 @@ Node (current LTS), TypeScript strict, Express, Zod, pg with plain SQL, node-pg-
 
 ### Phase 7: Scheduled sync and public demo
 
-- [ ] 7.1 Per-record validation in sync, with rejected records counted in `sync_runs`
-- [ ] 7.2 `npm run snapshot` exports API-shaped JSON plus a metadata file with the snapshot date and record count
-- [ ] 7.3 Measure snapshot size; trim fields or limit date range if needed, and record the choice
-- [ ] 7.4 Static adapter for `RecallDataSource`, visible "snapshot from DATE" banner
-- [ ] 7.5 `.github/workflows/refresh.yml`: scheduled job runs Postgres service, migrate, real sync, snapshot, then deploys GitHub Pages (verify current GitHub Actions and Pages free terms for public repos first)
-- [ ] 7.6 Demo mode test and local check with `vite preview`
+- [x] 7.1 Per-record validation in sync, with rejected records counted in `sync_runs`
+- [x] 7.2 `npm run snapshot` exports API-shaped JSON plus a metadata file with the snapshot date and record count
+- [x] 7.3 Measure snapshot size; trim fields or limit date range if needed, and record the choice
+- [x] 7.4 Static adapter for `RecallDataSource`, visible "snapshot from DATE" banner
+- [x] 7.5 `.github/workflows/refresh.yml`: scheduled job runs Postgres service, migrate, real sync, snapshot, then deploys GitHub Pages (verify current GitHub Actions and Pages free terms for public repos first)
+- [x] 7.6 Demo mode test and local check with `vite preview`
 - [ ] 7.7 Live link and snapshot date added to README after deployment is confirmed
 - [ ] 7.8 Defend it: explain in your own words why the demo reuses the sync pipeline
 - [ ] Phase report and interview explanation done

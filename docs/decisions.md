@@ -270,4 +270,27 @@ Entries use this format:
 - **Reason:** The web package has its own lockfile and toolchain, so it needs its own install and cache path. The job needs no database or API key because component tests use the fake data source.
 - **Alternatives:** Run web and API checks in one job; skip Dependabot for the web package.
 
+- **Date:** 2026-12-05
+- **Decision:** Validate each openFDA record in the sync service instead of validating the whole page with the record schema. `openFdaResponseSchema` now accepts `unknown[]` results, and `runSync` parses each record with `openFdaRecallSchema.safeParse`. Invalid records increment a new `rejected` count, are logged with their `event_id` when present, and do not stop the rest of the page. Migration `0002` adds `sync_runs.rejected_count` with a default of 0.
+- **Reason:** One malformed record should not throw away up to 1000 valid records from the same page. Per-record validation also separates a rejected record (does not match the expected shape) from a skipped record (valid shape but an empty `recall_number`), which keeps the run counts honest. The counts stay in the database so a future run can be inspected.
+- **Alternatives:** Reject the whole page on one bad record; drop bad records without counting them; validate only in the mapper.
+- **Tests:** Unit and integration tests cover one invalid record beside valid records, the stored rejected count, and a rollback and re-apply of both migrations.
+
+- **Date:** 2026-12-05
+- **Decision:** Export the demo snapshot as the API detail shape without the `openfda` object. Keep report date ordering (`report_date DESC NULLS LAST, recall_number ASC`) and write a metadata file with `generatedAt`, `recordCount`, the earliest and latest report dates, and `omittedFields`.
+- **Reason:** The dashboard never displays the raw `openfda` object, so omitting it removes dead payload. The measured sizes on 2026-12-05 were about 15 MB for list fields, 21 MB for detail fields and 24 MB for detail plus `openfda`. The chosen export wrote 18,201 records and 21,217,799 bytes. That is well under the GitHub Pages 1 GB published site limit. The metadata file lets the UI show an honest snapshot date and count.
+- **Alternatives:** Include `openfda` for a larger file; export list fields only and lose detail fields in the demo; commit the snapshot to git.
+- **Measurement command:** `npm run snapshot` from `api` on 2026-12-05.
+
+- **Date:** 2026-12-05
+- **Decision:** Build the demo with `vite build --mode demo`. The factory in `web/src/api/dataSource.ts` selects the static adapter when `import.meta.env.MODE` is `demo`, otherwise it selects the HTTP adapter. GitHub Pages uses `--base=/recall-watch/`, and local preview uses the default `/` base.
+- **Reason:** The mode is part of Vite's standard environment, so the demo needs no extra env file or custom global. The same `RecallDataSource` interface is reused and no component changes are needed. The static adapter mirrors the API filters, ordering, pagination limits and summary counts, so the demo behaves like the local stack. The snapshot banner makes the data age visible.
+- **Alternatives:** Commit a `.env.demo` file; add a separate entry point; call the local API from Pages.
+
+- **Date:** 2026-12-05
+- **Decision:** Define `.github/workflows/refresh.yml` to run weekly at 06:00 UTC on Monday and on manual dispatch. The job starts `postgres:17-alpine`, applies migrations, runs the real sync, writes the snapshot, builds the demo, and deploys Pages with `actions/configure-pages@v6`, `actions/upload-pages-artifact@v5` and `actions/deploy-pages@v5`.
+- **Reason:** Reusing the sync pipeline means the demo is produced by the same code that fills the local database. GitHub Pages is free for public repositories. The current limits checked on 2026-12-05 are a 1 GB published site size, about 100 GB of soft bandwidth per month, and a deployment timeout of 10 minutes. The 10 builds per hour soft limit does not apply to a custom Actions workflow. The action versions were read from the GitHub releases API on the same date.
+- **Alternatives:** Publish the snapshot from a local machine; use a paid host; deploy on every push with a separate Pages workflow.
+- **Not verified:** The workflow has not run, and GitHub Pages has not been enabled. The live link and deployment are still pending.
+
 
