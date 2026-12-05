@@ -63,8 +63,11 @@ Node (current LTS), TypeScript strict, Express, Zod, pg with plain SQL, node-pg-
 
 ## 6. Target dates
 
-- Public demo live (end of Phase 7): TBD
-- v1 complete (end of Phase 10): TBD
+- Phase 4 (CI): 2026-12-06
+- Phase 5 (Read API and contract): 2026-12-08
+- Phase 6 (Thin web slice): 2026-12-10
+- Phase 7 (Scheduled sync and public demo live): 2026-12-12
+- Phases 8 to 10 (Watch list, hardening, docs/QA): 2026-12-16 (planned)
 
 ## 7. Phases
 
