@@ -291,6 +291,12 @@ Entries use this format:
 - **Decision:** Define `.github/workflows/refresh.yml` to run weekly at 06:00 UTC on Monday and on manual dispatch. The job starts `postgres:17-alpine`, applies migrations, runs the real sync, writes the snapshot, builds the demo, and deploys Pages with `actions/configure-pages@v6`, `actions/upload-pages-artifact@v5` and `actions/deploy-pages@v5`.
 - **Reason:** Reusing the sync pipeline means the demo is produced by the same code that fills the local database. GitHub Pages is free for public repositories. The current limits checked on 2026-12-05 are a 1 GB published site size, about 100 GB of soft bandwidth per month, and a deployment timeout of 10 minutes. The 10 builds per hour soft limit does not apply to a custom Actions workflow. The action versions were read from the GitHub releases API on the same date.
 - **Alternatives:** Publish the snapshot from a local machine; use a paid host; deploy on every push with a separate Pages workflow.
-- **Not verified:** The workflow has not run, and GitHub Pages has not been enabled. The live link and deployment are still pending.
+- **Verification:** On 2026-12-06, the repository Pages settings reported the `workflow` build source, and the `refresh-demo` workflow completed successfully. The deployed page returned HTTP 200 at https://desmond-ed.github.io/recall-watch/.
+
+- **Date:** 2026-12-06
+- **Decision:** Reuse the existing `refresh-demo` workflow to deploy the Pages site. Do not change the Pages setting or add a new workflow because Pages was already enabled with GitHub Actions as its source and the workflow already builds and deploys the demo.
+- **Reason:** This avoids duplicating the existing deployment process. The worktree had no pending changes to push, so a manual workflow dispatch was the appropriate way to publish the current site.
+- **Alternatives:** Change the Pages setting again or add a new deployment workflow.
+- **Verification:** Manual workflow run [47581650170](https://github.com/Desmond-Ed/recall-watch/actions/runs/47581650170) succeeded. The deployed page returned HTTP 200.
 
 
