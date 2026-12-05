@@ -127,7 +127,7 @@ Node (current LTS), TypeScript strict, Express, Zod, pg with plain SQL, node-pg-
 - [x] 5.7 `docs/openapi.yaml` written in this phase and linted with a free tool
 - [x] 5.8 Supertest tests including the single-quote search case and empty result case
 - [x] 5.9 `EXPLAIN ANALYZE` for the search query on the full dataset, recorded with the command
-- [ ] 5.10 Defend it: write the search SQL by hand first
+- [x] 5.10 Defend it: write the search SQL by hand first
 - [x] Phase report and interview explanation done
 
 ### Phase 6: Thin web slice

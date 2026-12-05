@@ -233,3 +233,9 @@ Entries use this format:
 - **Reason:** Express 5 does not let route code assign to `req.query`, and `res.locals` keeps the parsed output without mutating the request. One middleware handles all read routes, and validation failures stay in the same error contract as other errors. Unknown query keys are ignored rather than rejected so future filters do not break older clients.
 - **Alternatives:** Validate inside every handler; mutate `req.query`; add a new validation error shape.
 
+- **Date:** 2026-12-05
+- **Decision:** Complete the Phase 5 defend-it exercise by writing the `/recalls` search SQL by hand and checking it against a prepared statement on the local database.
+- **Reason:** The hand-written query matches `api/src/recalls/queries.ts`. On 2026-12-05 a prepared statement with `$1 = '%semaglutide%'`, `$2 = 'Class II'`, `$3 = '2026-01-01'`, `LIMIT 20 OFFSET 20` returned a count of 24 and 4 rows on page 2 (`D-0392-2026`, `D-0393-2026`, `D-0244-2026`, `D-0245-2026`). The run confirmed `search_text LIKE $1 ESCAPE '\'`, `lower(classification) = lower($2)`, `report_date >= $3::date`, `ORDER BY report_date DESC NULLS LAST, recall_number ASC`, and parameterised `LIMIT` and `OFFSET`. These are single local results on 18201 stored rows and are not a general performance claim.
+- **Alternatives:** Read the code without writing it by hand; skip the live database check.
+- **Measurement command:** `docker compose exec -T db psql -U recall_watch -d recall_watch` with the prepared `listq` and `countq` statements.
+
