@@ -78,4 +78,18 @@ describe('recalls repository', () => {
   it('returns zero for an empty batch', async () => {
     expect(await upsertRecalls(pool, [])).toBe(0);
   });
+
+  it('deduplicates repeated recall numbers within the same batch using the last row', async () => {
+    const base = fixtureRows()[0]!;
+    const updated = { ...base, productDescription: 'Latest version in batch' };
+
+    expect(await upsertRecalls(pool, [base, updated])).toBe(1);
+    expect(await countRecalls(pool)).toBe(1);
+
+    const saved = await pool.query<{ product_description: string }>(
+      'SELECT product_description FROM recalls WHERE recall_number = $1',
+      [base.recallNumber],
+    );
+    expect(saved.rows[0]!.product_description).toBe('Latest version in batch');
+  });
 });

@@ -1,5 +1,5 @@
 import { parseArgs } from 'node:util';
-import { getRequiredDatabaseUrl, loadConfig } from '../config.js';
+import { getRequiredDatabaseUrl, loadScriptConfig } from '../config.js';
 import { closePool, createPool } from '../db/pool.js';
 import { loadRepoEnv } from '../env.js';
 import { sanitizeErrorMessage } from '../errors.js';
@@ -23,7 +23,7 @@ try {
     allowPositionals: false,
   });
 
-  const config = loadConfig();
+  const config = loadScriptConfig();
   const databaseUrl = getRequiredDatabaseUrl(config, 'DATABASE_URL');
   redactValues = [databaseUrl, config.OPENFDA_API_KEY ?? ''];
   const logger = createLogger(config);

@@ -1,4 +1,4 @@
-import { getRequiredDatabaseUrl, loadConfig } from '../config.js';
+import { getRequiredDatabaseUrl, loadScriptConfig } from '../config.js';
 import { runMigrations, type MigrationDirection } from '../db/migrate.js';
 import { loadRepoEnv } from '../env.js';
 import { sanitizeErrorMessage } from '../errors.js';
@@ -15,7 +15,7 @@ function readDirection(value: string | undefined): MigrationDirection {
 const args = process.argv.slice(2);
 const useTestDatabase = args.includes('--test');
 const direction = readDirection(args.find((argument) => argument !== '--test'));
-const config = loadConfig();
+const config = loadScriptConfig();
 const databaseKey = useTestDatabase ? 'TEST_DATABASE_URL' : 'DATABASE_URL';
 
 try {

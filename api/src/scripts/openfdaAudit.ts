@@ -1,11 +1,12 @@
-import { loadConfig } from '../config.js';
+import { loadScriptConfig } from '../config.js';
 import { loadRepoEnv } from '../env.js';
+import { sanitizeErrorMessage } from '../errors.js';
 import { createOpenFdaClient, type FetchFn } from '../services/openfda/client.js';
 import { openFdaRecallSchema } from '../services/openfda/types.js';
 
 loadRepoEnv();
 
-const config = loadConfig();
+const config = loadScriptConfig();
 
 interface CapturedResponse {
   status: number;
@@ -43,7 +44,10 @@ try {
     rawRecords.push(...extractResults(captured[captured.length - 1]!.body));
   }
 } catch (error) {
-  console.error('audit stopped early:', error instanceof Error ? error.message : error);
+  console.error(
+    'audit stopped early:',
+    sanitizeErrorMessage(error, [config.OPENFDA_API_KEY ?? '']),
+  );
 }
 
 const missingRecallNumber = rawRecords.filter((record) => {

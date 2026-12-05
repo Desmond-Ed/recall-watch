@@ -1,5 +1,5 @@
 import pg from 'pg';
-import { getRequiredDatabaseUrl, loadConfig } from '../../src/config.js';
+import { getRequiredDatabaseUrl, loadScriptConfig } from '../../src/config.js';
 import { runMigrations } from '../../src/db/migrate.js';
 import { loadRepoEnv } from '../../src/env.js';
 import type { RecallRow } from '../../src/recalls/types.js';
@@ -8,7 +8,7 @@ import { fixtureRecords } from '../helpers/fixtures.js';
 
 loadRepoEnv();
 
-const config = loadConfig({ ...process.env, PORT: process.env.PORT ?? '3000' });
+const config = loadScriptConfig();
 
 export const TEST_DATABASE_URL = getRequiredDatabaseUrl(config, 'TEST_DATABASE_URL');
 

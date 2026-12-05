@@ -1,10 +1,11 @@
-import { loadConfig } from '../config.js';
+import { loadScriptConfig } from '../config.js';
 import { loadRepoEnv } from '../env.js';
+import { sanitizeErrorMessage } from '../errors.js';
 import { createOpenFdaClient, type FetchFn } from '../services/openfda/client.js';
 
 loadRepoEnv();
 
-const config = loadConfig();
+const config = loadScriptConfig();
 let httpStatus: number | null = null;
 const fetchFn: FetchFn = async (input, init) => {
   const response = await fetch(input, init);
@@ -40,6 +41,6 @@ try {
     ),
   );
 } catch (error) {
-  console.error(error instanceof Error ? error.message : error);
+  console.error(sanitizeErrorMessage(error, [config.OPENFDA_API_KEY ?? '']));
   process.exitCode = 1;
 }

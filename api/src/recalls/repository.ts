@@ -73,11 +73,20 @@ function rowValues(row: RecallRow): unknown[] {
   ];
 }
 
+function deduplicateByRecallNumber(rows: RecallRow[]): RecallRow[] {
+  const byNumber = new Map<string, RecallRow>();
+  for (const row of rows) {
+    byNumber.set(row.recallNumber, row);
+  }
+  return [...byNumber.values()];
+}
+
 export async function upsertRecalls(db: Queryable, rows: RecallRow[]): Promise<number> {
+  const uniqueRows = deduplicateByRecallNumber(rows);
   let written = 0;
 
-  for (let start = 0; start < rows.length; start += UPSERT_CHUNK_SIZE) {
-    const chunk = rows.slice(start, start + UPSERT_CHUNK_SIZE);
+  for (let start = 0; start < uniqueRows.length; start += UPSERT_CHUNK_SIZE) {
+    const chunk = uniqueRows.slice(start, start + UPSERT_CHUNK_SIZE);
     if (chunk.length === 0) {
       continue;
     }

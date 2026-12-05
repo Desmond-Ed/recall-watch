@@ -23,7 +23,11 @@ export function createPostgresSyncStore(pool: Pool): SyncStore {
         await client.query('COMMIT');
         return written;
       } catch (error) {
-        await client.query('ROLLBACK');
+        try {
+          await client.query('ROLLBACK');
+        } catch {
+          // Preserve the original failure when rollback cannot run.
+        }
         throw error;
       } finally {
         client.release();
