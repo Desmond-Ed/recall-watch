@@ -177,3 +177,59 @@ Entries use this format:
 - **Decision:** Pin the CI actions to the `v4` major versions and enable Dependabot updates for `api` npm packages and GitHub Actions on a weekly schedule.
 - **Reason:** Fixed major versions give repeatable CI behavior while still receiving published patch updates. Dependabot is free for the public repository and keeps dependencies visible rather than relying on ad hoc upgrades.
 - **Alternatives:** Use floating `@main` action references; disable automated dependency updates; open separate Dependabot configurations for production and development dependencies.
+
+- **Date:** 2026-12-05
+- **Decision:** Extend `npm run openfda:audit` with a reusable `auditNameFields` helper that counts missing, empty and present `openfda.brand_name` and `openfda.generic_name` arrays.
+- **Reason:** On 2026-12-05 the audit fetched 18202 records over 19 pages. `openfda` was present on every record. Both name fields were missing on 14936 records (about 82.1 percent), empty on 0 records and present with at least one non-empty string on 3266 records. This confirms that a drug search cannot rely on brand or generic names alone and that the `search_text` built from names, firm and product description is the right search field. The measured counts also explain why the API describes name arrays as possibly empty.
+- **Alternatives:** Assume the name fields are populated; fail records without names; search only brand and generic names.
+- **Measurement command:** `npm run openfda:audit` from the `api` directory.
+- **Sources:** the live audit output from https://api.fda.gov/drug/enforcement.json on 2026-12-05.
+
+- **Date:** 2026-12-05
+- **Decision:** Search recalls with a parameterised `search_text LIKE $n ESCAPE '\'` pattern built from the lowercased, trimmed drug term. Escape backslash, percent and underscore in the term so LIKE wildcards are literal. Use the existing trigram GIN index on `search_text`.
+- **Reason:** The term is never concatenated into SQL, so a single quote is safe. Escaping the wildcard characters means a search for `%` finds a literal percent sign instead of every row. Lowercasing the term matches the lowercased `search_text` built during the sync. The full dataset had 60 rows for `semaglutide` and the planner chose a bitmap index scan on `recalls_search_text_trgm_idx`.
+- **Alternatives:** Use `ILIKE` without escaping; use full text search or a separate search engine; build the SQL string by concatenation.
+- **Measurement command:** `docker compose exec -T db psql -U recall_watch -d recall_watch -c "EXPLAIN (ANALYZE, BUFFERS) SELECT ... FROM recalls WHERE search_text LIKE '%semaglutide%' ESCAPE '\' ORDER BY recalls.report_date DESC NULLS LAST, recalls.recall_number ASC LIMIT 20 OFFSET 0;"` on 2026-12-05.
+- **Measured result:** Bitmap Index Scan on `recalls_search_text_trgm_idx` with 60 matching rows, Planning Time 6.812 ms and Execution Time 1.479 ms for the list query. A count-only variant measured Planning Time 7.526 ms and Execution Time 19.719 ms. These are single local runs on 18201 stored rows and are not a general performance claim.
+
+- **Date:** 2026-12-05
+- **Decision:** Use `page` and `pageSize` offset pagination for `/recalls`, with `page` starting at 1, a default `pageSize` of 20 and a maximum of 100. Return `{ data, pagination: { page, pageSize, total, totalPages } }`.
+- **Reason:** The stored dataset measured 18201 rows on 2026-12-05, so offset pagination is simple, predictable and cheap for this size. The maximum stops a caller asking for the whole table in one response. Ordering by `report_date DESC NULLS LAST` then `recall_number ASC` gives a stable order across pages.
+- **Alternatives:** Cursor or keyset pagination; a fixed page size with no override; unbounded results.
+
+- **Date:** 2026-12-05
+- **Decision:** Match `classification` and `status` as case-insensitive exact values, and validate `since` as a real `YYYY-MM-DD` date that filters `report_date` on or after the value.
+- **Reason:** The audit shows a small set of real classification and status strings, but hardcoding them would duplicate openFDA data and could reject a future value. Case-insensitive exact matching is predictable and lets a caller type `class ii`. The date check rejects impossible dates such as `2026-02-31` before the query reaches PostgreSQL.
+- **Alternatives:** Partial or fuzzy matching on classification and status; hardcoded enums; accepting any string for `since`.
+
+- **Date:** 2026-12-05
+- **Decision:** Return individual recalls from `/recalls/:recallNumber` with the same camelCase field names as the list, plus detail fields and `createdAt`. Return `404` with `{ error: { code: 'NOT_FOUND', message: 'Recall not found' } }` when no row matches.
+- **Reason:** One response field naming scheme is easier for the React client than mixing snake_case database names and camelCase. The detail route uses the natural key from openFDA, not the internal numeric `id`, so the API does not expose storage ids. The 404 uses the existing standard error shape.
+- **Alternatives:** Return the raw openFDA record only; expose the internal `id`; return a 200 with `data: null`.
+
+- **Date:** 2026-12-05
+- **Decision:** Build `/drugs/:name/summary` from the same `search_text` match, returning `total`, `earliestReportDate`, `latestReportDate`, `byClassification`, `byStatus` and the five newest matching recalls.
+- **Reason:** Reusing the search rule keeps the summary consistent with `/recalls`. The grouped counts come from PostgreSQL `GROUP BY` queries, and the recent list reuses `listRecalls` so the shape matches the list endpoint. A missing drug returns zero counts instead of an error, which is a valid search result.
+- **Alternatives:** Return only a count; return every matching recall; require an exact drug name.
+
+- **Date:** 2026-12-05
+- **Decision:** Add a PostgreSQL check to `GET /health`. Return `200` with `status: "ok"` and `database: "up"` when `SELECT 1` succeeds, or `503` with `status: "degraded"` and `database: "down"` when it fails. Log the failure but do not expose the database error to the client.
+- **Reason:** The health endpoint should show whether the database behind the read API is reachable. Returning 503 with a small, fixed body makes the state visible without leaking connection strings or driver messages. The existing log serializer still records the error on the server.
+- **Alternatives:** Keep the health check static; return 200 with `degraded` in the body; return the raw database error.
+
+- **Date:** 2026-12-05
+- **Decision:** Require `DATABASE_URL` in the server config now that the API reads from PostgreSQL. Scripts still use `loadScriptConfig`, which does not require `PORT`.
+- **Reason:** The read routes cannot work without a database. Failing fast with a named variable is clearer than starting and failing on the first request. The separate script config keeps sync, migration and audit commands usable without a `PORT`.
+- **Alternatives:** Leave `DATABASE_URL` optional and fail per request; create the pool lazily.
+
+- **Date:** 2026-12-05
+- **Decision:** Write `docs/openapi.yaml` as OpenAPI 3.0.3 and lint it with `@redocly/cli` 2.87.0 through `npm run openapi:lint`.
+- **Reason:** Redocly CLI is a free MIT licensed tool and lints the spec without a hosted service or account. The spec documents the Phase 5 responses and error shapes. The lint run passes with no problems. A small `api/redocly.yaml` disables two rules that do not fit a local-only, unauthenticated API: the localhost server warning and the requirement for a 4XX response on the parameterless health route.
+- **Alternatives:** Hand-check the YAML; use a paid documentation host; omit the spec until later.
+- **Sources:** https://www.npmjs.com/package/@redocly/cli and https://redocly.com/docs/cli
+
+- **Date:** 2026-12-05
+- **Decision:** Add a reusable Zod validation middleware that validates query strings and route params, stores the parsed values in `res.locals`, and returns `400` with the existing `{ error: { code, message } }` shape.
+- **Reason:** Express 5 does not let route code assign to `req.query`, and `res.locals` keeps the parsed output without mutating the request. One middleware handles all read routes, and validation failures stay in the same error contract as other errors. Unknown query keys are ignored rather than rejected so future filters do not break older clients.
+- **Alternatives:** Validate inside every handler; mutate `req.query`; add a new validation error shape.
+
