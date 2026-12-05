@@ -239,3 +239,35 @@ Entries use this format:
 - **Alternatives:** Read the code without writing it by hand; skip the live database check.
 - **Measurement command:** `docker compose exec -T db psql -U recall_watch -d recall_watch` with the prepared `listq` and `countq` statements.
 
+- **Date:** 2026-12-05
+- **Decision:** Add a separate `web` package with Vite, React, TypeScript strict, Vitest, React Testing Library, jsdom, ESLint and Prettier.
+- **Reason:** This matches the fixed stack and keeps web dependencies out of the API package. CI runs a separate `web` job. Versions were checked with `npm view` on 2026-12-05: vite 8.4.1, react and react-dom 19.3.1, @vitejs/plugin-react 6.3.1, vitest 5.1.2, @testing-library/react 16.3.3, @testing-library/jest-dom 8.0.0, @testing-library/user-event 14.6.14 and jsdom 31.0.1. TypeScript is pinned to `^6.0.3` to match the API package.
+- **Alternatives:** Put web dependencies in the root package; use a different test runner.
+
+- **Date:** 2026-12-05
+- **Decision:** Define a `RecallDataSource` interface with an HTTP adapter and have `App` accept the data source as a prop. Tests pass a fake implementation.
+- **Reason:** The interface is the single seam between the UI and its data. Component tests do not need a network or database, and the Phase 7 static snapshot adapter can implement the same interface without changing components.
+- **Alternatives:** Call `fetch` directly inside components; mock the global fetch in every test.
+
+- **Date:** 2026-12-05
+- **Decision:** Point the HTTP adapter at `/api` and use the Vite dev server proxy to forward `/api` to `http://localhost:3000` instead of adding CORS in this phase.
+- **Reason:** The browser then makes same-origin requests during local development, so the API needs no CORS change yet. CORS hardening stays in Phase 9, and the Phase 7 snapshot demo will use a static adapter rather than a live cross-origin call. Vite reads the repository root `.env` through `envDir: '..'`; only `VITE_` prefixed values are exposed to the browser. A blank `VITE_API_BASE_URL` falls back to `/api`.
+- **Alternatives:** Add CORS middleware now; call the API at a full URL.
+
+- **Date:** 2026-12-05
+- **Decision:** Do not add a router. `App` keeps a small view union for search, recall detail and drug summary.
+- **Reason:** The thin slice has three views and does not need shareable URLs yet. Avoiding `react-router-dom` keeps the dependency list small and easy to defend. Routing can be added later when deep links matter.
+- **Alternatives:** Use `react-router-dom`; hand-roll hash routing.
+
+- **Date:** 2026-12-05
+- **Decision:** Populate the classification and status selects with the values measured from the stored data on 2026-12-05.
+- **Reason:** The measured values are classification Class I 1764, Class II 14712, Class III 1725, and status Terminated 14845, Ongoing 2931, Completed 425. Selects reduce typos while the API still accepts any exact case-insensitive string. These counts describe one local dataset on that date and could change after a future sync.
+- **Alternatives:** Use free text inputs; hardcode values without measuring them.
+- **Measurement command:** `docker compose exec -T db psql -U recall_watch -d recall_watch -c "SELECT classification, count(*) FROM recalls GROUP BY classification;"` and the same query for `status`.
+
+- **Date:** 2026-12-05
+- **Decision:** Add a `web` CI job that runs format check, lint, typecheck, tests and build, and add `/web` to Dependabot.
+- **Reason:** The web package has its own lockfile and toolchain, so it needs its own install and cache path. The job needs no database or API key because component tests use the fake data source.
+- **Alternatives:** Run web and API checks in one job; skip Dependabot for the web package.
+
+

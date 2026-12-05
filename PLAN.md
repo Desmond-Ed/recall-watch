@@ -132,14 +132,14 @@ Node (current LTS), TypeScript strict, Express, Zod, pg with plain SQL, node-pg-
 
 ### Phase 6: Thin web slice
 
-- [ ] 6.1 Vite, React, TypeScript, ESLint, Prettier, Vitest, React Testing Library
-- [ ] 6.2 `RecallDataSource` interface with an HTTP adapter
-- [ ] 6.3 Search page with filters and pagination, recall detail view, drug summary
-- [ ] 6.4 Loading, empty and error states with retry; disclaimer footer with openFDA link
-- [ ] 6.5 Component tests for search results
-- [ ] 6.6 CI `web` job runs lint, typecheck, test, build (and add `web` to Dependabot)
-- [ ] 6.7 Defend it: write one component and its test by hand
-- [ ] Phase report and interview explanation done
+- [x] 6.1 Vite, React, TypeScript, ESLint, Prettier, Vitest, React Testing Library
+- [x] 6.2 `RecallDataSource` interface with an HTTP adapter
+- [x] 6.3 Search page with filters and pagination, recall detail view, drug summary
+- [x] 6.4 Loading, empty and error states with retry; disclaimer footer with openFDA link
+- [x] 6.5 Component tests for search results
+- [x] 6.6 CI `web` job runs lint, typecheck, test, build (and add `web` to Dependabot)
+- [x] 6.7 Defend it: write one component and its test by hand
+- [x] Phase report and interview explanation done
 
 ### Phase 7: Scheduled sync and public demo
 

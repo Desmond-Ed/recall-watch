@@ -108,6 +108,38 @@ npm run openapi:lint
 
 The API is read only in this phase. The watch list is not implemented yet.
 
+## Web dashboard
+
+The React dashboard in `web/` reads the API through a `RecallDataSource` interface. The HTTP adapter calls `/api`, and the Vite dev server proxies that to `http://localhost:3000`, so start the API first.
+
+From the `web` directory:
+
+```bash
+npm install
+npm run dev
+```
+
+Open the printed local URL (default `http://localhost:5173`). The dashboard has:
+
+- a search form with drug, classification, status and report date filters
+- paginated results with loading, empty and error states, and a retry button
+- a recall detail view and a per drug summary view
+- the medical safety disclaimer in the footer
+
+Set `VITE_API_BASE_URL` in the repository root `.env` only to call a different API base URL. The API does not send CORS headers yet, so the Vite dev proxy is what makes the browser calls work locally.
+
+Verify the web app:
+
+```bash
+npm run format:check
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+The dashboard is not deployed. A public snapshot demo is planned for Phase 7. The watch list is not implemented yet.
+
 ## Disclaimer
 
 This is an information tool, not medical advice. openFDA adverse event or
