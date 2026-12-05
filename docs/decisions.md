@@ -160,3 +160,10 @@ Entries use this format:
 - **Decision:** Add only `pg`, `@types/pg` and `node-pg-migrate`. `pg` is the PostgreSQL client and pool, `@types/pg` provides its TypeScript types, and `node-pg-migrate` runs the SQL migrations.
 - **Reason:** These are the approved dependencies for this phase. No ORM, HTTP endpoint, web code, CI or scheduled job was added.
 - **Alternatives:** Use an ORM and its migration tool; use a custom database client.
+
+## 2026-12-05
+
+- **Date:** 2026-12-05
+- **Decision:** Reorder Phases 4 to 10 in `PLAN.md` to run CI next, ship a thin frontend and scheduled snapshot demo earlier, add recall change tracking (`recall_changes` and `first_seen_at`) to v1, trim solo-project ceremony (`CONTRIBUTING.md`, `SECURITY.md`), and include a hand-written "Defend it" step in every phase.
+- **Reason:** Moving CI to Phase 4 gives an immediate green check on existing unit and integration tests. Running the real sync pipeline in GitHub Actions to generate the GitHub Pages snapshot behind a shared `RecallDataSource` interface keeps the public demo honest and connected to the backend pipeline. Tracking recall updates and separating `first_seen_at` from `report_date` turns real problems in the openFDA dataset into defensible features. Writing one piece by hand per phase reduces the risk of not being able to rebuild the code in an interview.
+- **Alternatives:** Keep the original 11-phase order with CI at Phase 7 and a static browser-only demo at Phase 10; defer change tracking to v2.
