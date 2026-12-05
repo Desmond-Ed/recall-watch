@@ -167,3 +167,13 @@ Entries use this format:
 - **Decision:** Reorder Phases 4 to 10 in `PLAN.md` to run CI next, ship a thin frontend and scheduled snapshot demo earlier, add recall change tracking (`recall_changes` and `first_seen_at`) to v1, trim solo-project ceremony (`CONTRIBUTING.md`, `SECURITY.md`), and include a hand-written "Defend it" step in every phase.
 - **Reason:** Moving CI to Phase 4 gives an immediate green check on existing unit and integration tests. Running the real sync pipeline in GitHub Actions to generate the GitHub Pages snapshot behind a shared `RecallDataSource` interface keeps the public demo honest and connected to the backend pipeline. Tracking recall updates and separating `first_seen_at` from `report_date` turns real problems in the openFDA dataset into defensible features. Writing one piece by hand per phase reduces the risk of not being able to rebuild the code in an interview.
 - **Alternatives:** Keep the original 11-phase order with CI at Phase 7 and a static browser-only demo at Phase 10; defer change tracking to v2.
+
+- **Date:** 2026-12-05
+- **Decision:** Add a GitHub Actions API job that checks out the repository, uses Node 26, runs `npm ci`, formatting, lint, typecheck, unit tests, test migrations, integration tests and the build. Use a `postgres:17-alpine` service with `recall_watch_test` as its database.
+- **Reason:** The existing npm scripts cover each verification stage, and the test database is isolated inside the CI service container. The workflow has no API key and no live openFDA call, so it verifies repository code with local fixtures and PostgreSQL only.
+- **Alternatives:** Run unit tests and integration tests in separate jobs; add a live openFDA smoke step; require a database secret in GitHub Actions.
+
+- **Date:** 2026-12-05
+- **Decision:** Pin the CI actions to the `v4` major versions and enable Dependabot updates for `api` npm packages and GitHub Actions on a weekly schedule.
+- **Reason:** Fixed major versions give repeatable CI behavior while still receiving published patch updates. Dependabot is free for the public repository and keeps dependencies visible rather than relying on ad hoc upgrades.
+- **Alternatives:** Use floating `@main` action references; disable automated dependency updates; open separate Dependabot configurations for production and development dependencies.

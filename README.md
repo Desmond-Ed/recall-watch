@@ -1,5 +1,7 @@
 # recall-watch
 
+[![CI](https://github.com/Desmond-Ed/recall-watch/actions/workflows/ci.yml/badge.svg)](https://github.com/Desmond-Ed/recall-watch/actions/workflows/ci.yml)
+
 A drug recall tracker built on the free openFDA drug enforcement data.
 
 **Work in progress.** This project is being built in phases. Features that are
