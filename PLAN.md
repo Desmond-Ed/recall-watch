@@ -112,7 +112,7 @@ Node (current LTS), TypeScript strict, Express, Zod, pg with plain SQL, node-pg-
 - [x] 4.2 `api` job: `npm ci`, lint, typecheck, unit tests, Postgres service container, migrate, integration tests, build
 - [x] 4.3 Pin actions by version, no paid secrets, no live openFDA calls in CI
 - [x] 4.4 `.github/dependabot.yml` for npm (`api`) and GitHub Actions, weekly
-- [ ] 4.5 README status badge, confirmed green on a pull request
+- [x] 4.5 README status badge, confirmed green on a pull request
 - [x] 4.6 Defend it: write the CI job steps list by hand first
 - [ ] Phase report and interview explanation done
 
