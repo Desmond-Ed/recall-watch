@@ -1,0 +1,210 @@
+import type { Queryable } from './repository.js';
+
+export interface RecallListFilters {
+  drug?: string;
+  classification?: string;
+  status?: string;
+  since?: string;
+  page: number;
+  pageSize: number;
+}
+
+export interface RecallListRow {
+  recall_number: string;
+  event_id: string | null;
+  status: string | null;
+  classification: string | null;
+  product_type: string | null;
+  recalling_firm: string | null;
+  product_description: string | null;
+  reason_for_recall: string | null;
+  distribution_pattern: string | null;
+  brand_names: string[];
+  generic_names: string[];
+  city: string | null;
+  state: string | null;
+  country: string | null;
+  recall_initiation_date: string | null;
+  center_classification_date: string | null;
+  termination_date: string | null;
+  report_date: string | null;
+  updated_at: Date;
+}
+
+export interface RecallDetailRow extends RecallListRow {
+  product_quantity: string | null;
+  code_info: string | null;
+  more_code_info: string | null;
+  initial_firm_notification: string | null;
+  voluntary_mandated: string | null;
+  openfda: Record<string, unknown> | null;
+  created_at: Date;
+}
+
+export interface RecallListResult {
+  rows: RecallListRow[];
+  total: number;
+}
+
+export interface NamedCountRow {
+  value: string | null;
+  count: number;
+}
+
+export interface DrugSummary {
+  total: number;
+  earliestReportDate: string | null;
+  latestReportDate: string | null;
+  byClassification: NamedCountRow[];
+  byStatus: NamedCountRow[];
+}
+
+const LIST_COLUMNS = `
+  recall_number,
+  event_id,
+  status,
+  classification,
+  product_type,
+  recalling_firm,
+  product_description,
+  reason_for_recall,
+  distribution_pattern,
+  brand_names,
+  generic_names,
+  city,
+  state,
+  country,
+  recall_initiation_date::text AS recall_initiation_date,
+  center_classification_date::text AS center_classification_date,
+  termination_date::text AS termination_date,
+  report_date::text AS report_date,
+  updated_at
+`;
+
+const DETAIL_COLUMNS = `${LIST_COLUMNS},
+  product_quantity,
+  code_info,
+  more_code_info,
+  initial_firm_notification,
+  voluntary_mandated,
+  openfda,
+  created_at
+`;
+
+export function escapeLikePattern(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
+}
+
+export function drugSearchPattern(drug: string): string {
+  return `%${escapeLikePattern(drug.trim().toLowerCase())}%`;
+}
+
+interface FilterClause {
+  where: string;
+  params: unknown[];
+}
+
+function buildFilterClause(filters: RecallListFilters): FilterClause {
+  const clauses: string[] = [];
+  const params: unknown[] = [];
+
+  if (filters.drug !== undefined) {
+    params.push(drugSearchPattern(filters.drug));
+    clauses.push(`recalls.search_text LIKE $${params.length} ESCAPE '\\'`);
+  }
+  if (filters.classification !== undefined) {
+    params.push(filters.classification);
+    clauses.push(`lower(recalls.classification) = lower($${params.length})`);
+  }
+  if (filters.status !== undefined) {
+    params.push(filters.status);
+    clauses.push(`lower(recalls.status) = lower($${params.length})`);
+  }
+  if (filters.since !== undefined) {
+    params.push(filters.since);
+    clauses.push(`recalls.report_date >= $${params.length}::date`);
+  }
+
+  const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+  return { where, params };
+}
+
+export async function listRecalls(
+  db: Queryable,
+  filters: RecallListFilters,
+): Promise<RecallListResult> {
+  const { where, params } = buildFilterClause(filters);
+  const offset = (filters.page - 1) * filters.pageSize;
+  const limitIndex = params.length + 1;
+  const offsetIndex = params.length + 2;
+
+  const [listResult, countResult] = await Promise.all([
+    db.query<RecallListRow>(
+      `SELECT ${LIST_COLUMNS}
+         FROM recalls
+         ${where}
+        ORDER BY recalls.report_date DESC NULLS LAST, recalls.recall_number ASC
+        LIMIT $${limitIndex} OFFSET $${offsetIndex}`,
+      [...params, filters.pageSize, offset],
+    ),
+    db.query<{ total: number }>(`SELECT count(*)::int AS total FROM recalls ${where}`, params),
+  ]);
+
+  return { rows: listResult.rows, total: countResult.rows[0]?.total ?? 0 };
+}
+
+export async function findRecallByNumber(
+  db: Queryable,
+  recallNumber: string,
+): Promise<RecallDetailRow | null> {
+  const result = await db.query<RecallDetailRow>(
+    `SELECT ${DETAIL_COLUMNS} FROM recalls WHERE recall_number = $1`,
+    [recallNumber],
+  );
+  return result.rows[0] ?? null;
+}
+
+export async function getDrugSummary(db: Queryable, drug: string): Promise<DrugSummary> {
+  const pattern = drugSearchPattern(drug);
+  const where = `WHERE recalls.search_text LIKE $1 ESCAPE '\\'`;
+
+  const totals = await db.query<{
+    total: number;
+    earliest_report_date: string | null;
+    latest_report_date: string | null;
+  }>(
+    `SELECT count(*)::int AS total,
+            min(recalls.report_date)::text AS earliest_report_date,
+            max(recalls.report_date)::text AS latest_report_date
+       FROM recalls
+       ${where}`,
+    [pattern],
+  );
+
+  const classifications = await db.query<NamedCountRow>(
+    `SELECT recalls.classification AS value, count(*)::int AS count
+       FROM recalls
+       ${where}
+      GROUP BY recalls.classification
+      ORDER BY count DESC, recalls.classification ASC NULLS LAST`,
+    [pattern],
+  );
+
+  const statuses = await db.query<NamedCountRow>(
+    `SELECT recalls.status AS value, count(*)::int AS count
+       FROM recalls
+       ${where}
+      GROUP BY recalls.status
+      ORDER BY count DESC, recalls.status ASC NULLS LAST`,
+    [pattern],
+  );
+
+  const summary = totals.rows[0];
+  return {
+    total: summary?.total ?? 0,
+    earliestReportDate: summary?.earliest_report_date ?? null,
+    latestReportDate: summary?.latest_report_date ?? null,
+    byClassification: classifications.rows,
+    byStatus: statuses.rows,
+  };
+}
