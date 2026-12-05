@@ -164,6 +164,15 @@ export async function findRecallByNumber(
   return result.rows[0] ?? null;
 }
 
+export async function listAllRecallDetails(db: Queryable): Promise<RecallDetailRow[]> {
+  const result = await db.query<RecallDetailRow>(
+    `SELECT ${DETAIL_COLUMNS}
+       FROM recalls
+      ORDER BY recalls.report_date DESC NULLS LAST, recalls.recall_number ASC`,
+  );
+  return result.rows;
+}
+
 export async function getDrugSummary(db: Queryable, drug: string): Promise<DrugSummary> {
   const pattern = drugSearchPattern(drug);
   const where = `WHERE recalls.search_text LIKE $1 ESCAPE '\\'`;

@@ -3,6 +3,9 @@ node_modules/
 dist/
 coverage/
 
+# Generated demo data
+web/public/snapshot/
+
 # Local environment and secrets
 .env
 .env.*
