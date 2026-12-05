@@ -11,12 +11,20 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "migrate:up": "tsx src/scripts/migrate.ts up",
+    "migrate:down": "tsx src/scripts/migrate.ts down",
+    "migrate:test": "tsx src/scripts/migrate.ts up --test",
+    "sync": "tsx src/cli/sync.ts",
+    "openfda:smoke": "tsx src/scripts/openfdaSmoke.ts",
+    "openfda:audit": "tsx src/scripts/openfdaAudit.ts"
   },
   "license": "MIT",
   "type": "module",
   "dependencies": {
     "express": "^5.3.0",
+    "pg": "^8.23.1",
     "pino": "^10.4.0",
     "pino-http": "^11.0.0",
     "zod": "^4.6.7"
@@ -25,9 +33,11 @@
     "@eslint/js": "^10.0.1",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
     "@types/supertest": "^7.2.1",
     "eslint": "^10.15.0",
     "eslint-config-prettier": "^10.1.8",
+    "node-pg-migrate": "^9.0.1",
     "prettier": "^3.10.1",
     "supertest": "^7.3.2",
     "tsx": "^4.23.15",

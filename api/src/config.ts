@@ -1,14 +1,18 @@
 import { z } from 'zod';
 
-const envSchema = z.object({
+const scriptEnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  PORT: z.coerce.number().int().min(1).max(65535),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   DATABASE_URL: z.string().min(1).optional(),
   TEST_DATABASE_URL: z.string().min(1).optional(),
   OPENFDA_API_KEY: z.string().min(1).optional(),
 });
 
+const envSchema = scriptEnvSchema.extend({
+  PORT: z.coerce.number().int().min(1).max(65535),
+});
+
+export type ScriptConfig = z.infer<typeof scriptEnvSchema>;
 export type Config = z.infer<typeof envSchema>;
 
 function withoutBlanks(source: Record<string, string | undefined>): Record<string, string> {
@@ -21,8 +25,11 @@ function withoutBlanks(source: Record<string, string | undefined>): Record<strin
   return cleaned;
 }
 
-export function loadConfig(source: Record<string, string | undefined> = process.env): Config {
-  const result = envSchema.safeParse(withoutBlanks(source));
+function parseEnv<T extends z.ZodType>(
+  schema: T,
+  source: Record<string, string | undefined>,
+): z.infer<T> {
+  const result = schema.safeParse(withoutBlanks(source));
   if (!result.success) {
     const problems = result.error.issues.map(
       (issue) => `- ${issue.path.map(String).join('.') || '(root)'}: ${issue.message}`,
@@ -30,4 +37,25 @@ export function loadConfig(source: Record<string, string | undefined> = process.
     throw new Error(`Invalid environment configuration:\n${problems.join('\n')}`);
   }
   return result.data;
+}
+
+export function loadConfig(source: Record<string, string | undefined> = process.env): Config {
+  return parseEnv(envSchema, source);
+}
+
+export function loadScriptConfig(
+  source: Record<string, string | undefined> = process.env,
+): ScriptConfig {
+  return parseEnv(scriptEnvSchema, source);
+}
+
+export function getRequiredDatabaseUrl(
+  config: Pick<ScriptConfig, 'DATABASE_URL' | 'TEST_DATABASE_URL'>,
+  key: 'DATABASE_URL' | 'TEST_DATABASE_URL' = 'DATABASE_URL',
+): string {
+  const value = config[key];
+  if (!value) {
+    throw new Error(`${key} is required. Add it to the repository .env file.`);
+  }
+  return value;
 }
