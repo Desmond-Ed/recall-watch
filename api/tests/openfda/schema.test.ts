@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { openFdaResponseSchema } from '../../src/services/openfda/types.js';
+import { openFdaRecallSchema, openFdaResponseSchema } from '../../src/services/openfda/types.js';
 
 const fixtureText = readFileSync(
   new URL('../fixtures/openfda-enforcement-sample.json', import.meta.url),
@@ -14,7 +14,7 @@ describe('openFDA schemas', () => {
 
     expect(parsed.meta.results.total).toBe(18194);
     expect(parsed.results).toHaveLength(5);
-    expect(parsed.results[0]?.recall_number).toBe('D-321-2016');
+    expect(openFdaRecallSchema.parse(parsed.results[0]).recall_number).toBe('D-321-2016');
   });
 
   it('parses records with missing optional fields', () => {
@@ -28,11 +28,12 @@ describe('openFDA schemas', () => {
     expect(recordWithoutOptionalFields).toBeDefined();
     delete response.results[0]!.center_classification_date;
     const parsed = openFdaResponseSchema.parse(response);
+    const records = parsed.results.map((record) => openFdaRecallSchema.parse(record));
 
-    expect(parsed.results).toHaveLength(5);
-    expect(parsed.results[0]!.center_classification_date).toBeUndefined();
-    expect(parsed.results.some((record) => record.termination_date === undefined)).toBe(true);
-    expect(parsed.results.some((record) => record.more_code_info === undefined)).toBe(true);
+    expect(records).toHaveLength(5);
+    expect(records[0]!.center_classification_date).toBeUndefined();
+    expect(records.some((record) => record.termination_date === undefined)).toBe(true);
+    expect(records.some((record) => record.more_code_info === undefined)).toBe(true);
   });
 
   it('tolerates unknown extra fields', () => {
@@ -46,6 +47,19 @@ describe('openFDA schemas', () => {
     const parsed = openFdaResponseSchema.parse(response);
 
     expect(parsed.results).toHaveLength(5);
-    expect(parsed.results[0]!.recall_number).toBe('D-321-2016');
+    expect(openFdaRecallSchema.parse(parsed.results[0]).recall_number).toBe('D-321-2016');
+  });
+
+  it('accepts the envelope when one record is invalid and rejects that record on its own', () => {
+    const response = structuredClone(fixture) as {
+      results: unknown[];
+    };
+    response.results[0] = { event_id: 'evt-invalid', recall_number: 42 };
+
+    const parsed = openFdaResponseSchema.parse(response);
+
+    expect(parsed.results).toHaveLength(5);
+    expect(openFdaRecallSchema.safeParse(parsed.results[1]).success).toBe(true);
+    expect(openFdaRecallSchema.safeParse(parsed.results[0]).success).toBe(false);
   });
 });

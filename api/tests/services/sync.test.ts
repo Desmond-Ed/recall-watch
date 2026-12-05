@@ -6,7 +6,6 @@ import type {
   OpenFdaClient,
   RecallsPage,
 } from '../../src/services/openfda/client.js';
-import type { OpenFdaRecall } from '../../src/services/openfda/types.js';
 import {
   formatFdaDate,
   isoDateToFdaDate,
@@ -29,7 +28,7 @@ interface NextCall {
 
 type ClientCall = FirstCall | NextCall;
 
-function page(records: OpenFdaRecall[], nextUrl: string | null = null): RecallsPage {
+function page(records: unknown[], nextUrl: string | null = null): RecallsPage {
   return { results: records, total: records.length, nextUrl };
 }
 
@@ -124,10 +123,11 @@ describe('runSync', () => {
       fetched: 2,
       upserted: 2,
       skipped: 0,
+      rejected: 0,
     });
     expect(calls).toHaveLength(1);
     expect(store.upsertedPages[0]).toHaveLength(2);
-    expect(store.success?.counts).toEqual({ fetched: 2, upserted: 2, skipped: 0 });
+    expect(store.success?.counts).toEqual({ fetched: 2, upserted: 2, skipped: 0, rejected: 0 });
     expect(store.failure).toBeNull();
   });
 
@@ -141,9 +141,9 @@ describe('runSync', () => {
 
     const summary = await runSync({ client, store, logger });
 
-    expect(summary).toMatchObject({ pages: 2, fetched: 3, upserted: 3, skipped: 0 });
+    expect(summary).toMatchObject({ pages: 2, fetched: 3, upserted: 3, skipped: 0, rejected: 0 });
     expect(calls.map((call) => call.kind)).toEqual(['first', 'next']);
-    expect(store.success?.counts).toEqual({ fetched: 3, upserted: 3, skipped: 0 });
+    expect(store.success?.counts).toEqual({ fetched: 3, upserted: 3, skipped: 0, rejected: 0 });
   });
 
   it('counts and skips a record with an empty recall_number', async () => {
@@ -155,9 +155,28 @@ describe('runSync', () => {
 
     const summary = await runSync({ client, store, logger });
 
-    expect(summary).toMatchObject({ fetched: 2, upserted: 1, skipped: 1 });
+    expect(summary).toMatchObject({ fetched: 2, upserted: 1, skipped: 1, rejected: 0 });
     expect(store.upsertedPages[0]).toHaveLength(1);
     expect(logger.debug).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects one record that fails per-record validation without failing the page', async () => {
+    const store = new FakeStore();
+    const logger = makeLogger();
+    const invalid = { event_id: 'evt-invalid', recall_number: 42 };
+    const { client } = makeFakeClient([
+      page([cloneFixtureRecord(0), invalid, cloneFixtureRecord(2)]),
+    ]);
+
+    const summary = await runSync({ client, store, logger });
+
+    expect(summary).toMatchObject({ fetched: 3, upserted: 2, skipped: 0, rejected: 1 });
+    expect(store.upsertedPages[0]).toHaveLength(2);
+    expect(store.success?.counts).toEqual({ fetched: 3, upserted: 2, skipped: 0, rejected: 1 });
+    expect(logger.debug).toHaveBeenCalledWith(
+      { eventId: 'evt-invalid' },
+      'rejected record that failed schema validation',
+    );
   });
 
   it('passes --since as a report_date range ending today', async () => {
@@ -203,7 +222,7 @@ describe('runSync', () => {
     expect(caught?.message).not.toContain('topsecret');
     expect(store.success).toBeNull();
     expect(store.failure?.id).toBe('run-1');
-    expect(store.failure?.counts).toEqual({ fetched: 0, upserted: 0, skipped: 0 });
+    expect(store.failure?.counts).toEqual({ fetched: 0, upserted: 0, skipped: 0, rejected: 0 });
     expect(store.failure?.message).toContain('[REDACTED]');
     expect(store.failure?.message).not.toContain('topsecret');
   });

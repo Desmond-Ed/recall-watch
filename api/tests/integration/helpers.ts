@@ -28,7 +28,7 @@ export async function migrateTestDatabaseUp(): Promise<void> {
 }
 
 export async function migrateTestDatabaseDown(): Promise<void> {
-  await runMigrations(TEST_DATABASE_URL, 'down', 1);
+  await runMigrations(TEST_DATABASE_URL, 'down', 1000);
 }
 
 export function fixtureRows(): RecallRow[] {

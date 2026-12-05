@@ -2,6 +2,7 @@ import { loadScriptConfig } from '../config.js';
 import { loadRepoEnv } from '../env.js';
 import { sanitizeErrorMessage } from '../errors.js';
 import { createOpenFdaClient, type FetchFn } from '../services/openfda/client.js';
+import { openFdaRecallSchema } from '../services/openfda/types.js';
 
 loadRepoEnv();
 
@@ -18,6 +19,17 @@ const client = createOpenFdaClient({
   fetchFn,
 });
 
+function toFirstRecord(record: unknown): { recall_number: string; recalling_firm: string } | null {
+  const parsed = openFdaRecallSchema.safeParse(record);
+  if (!parsed.success) {
+    return null;
+  }
+  return {
+    recall_number: parsed.data.recall_number,
+    recalling_firm: parsed.data.recalling_firm,
+  };
+}
+
 try {
   const page = await client.fetchRecallsPage({ limit: 5 });
   const first = page.results[0];
@@ -29,12 +41,7 @@ try {
         resultCount: page.results.length,
         total: page.total,
         hasNextPage: page.nextUrl !== null,
-        firstRecord: first
-          ? {
-              recall_number: first.recall_number,
-              recalling_firm: first.recalling_firm,
-            }
-          : null,
+        firstRecord: toFirstRecord(first),
       },
       null,
       2,

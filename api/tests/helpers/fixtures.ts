@@ -1,5 +1,9 @@
 import { readFileSync } from 'node:fs';
-import { openFdaResponseSchema, type OpenFdaRecall } from '../../src/services/openfda/types.js';
+import {
+  openFdaRecallSchema,
+  openFdaResponseSchema,
+  type OpenFdaRecall,
+} from '../../src/services/openfda/types.js';
 
 const fixtureText = readFileSync(
   new URL('../fixtures/openfda-enforcement-sample.json', import.meta.url),
@@ -8,7 +12,9 @@ const fixtureText = readFileSync(
 
 const fixture = openFdaResponseSchema.parse(JSON.parse(fixtureText) as unknown);
 
-export const fixtureRecords: OpenFdaRecall[] = fixture.results;
+export const fixtureRecords: OpenFdaRecall[] = fixture.results.map((record) =>
+  openFdaRecallSchema.parse(record),
+);
 
 export function cloneFixtureRecord(index: number): OpenFdaRecall {
   const record = fixtureRecords[index];

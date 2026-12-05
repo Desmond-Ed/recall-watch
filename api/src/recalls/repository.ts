@@ -130,6 +130,7 @@ export interface SyncRunCounts {
   fetched: number;
   upserted: number;
   skipped: number;
+  rejected: number;
 }
 
 export interface SyncRunOutcome extends SyncRunCounts {
@@ -149,7 +150,8 @@ export async function finishSyncRun(
            fetched_count = $3,
            upserted_count = $4,
            skipped_count = $5,
-           error_message = $6
+           rejected_count = $6,
+           error_message = $7
      WHERE id = $1`,
     [
       id,
@@ -157,6 +159,7 @@ export async function finishSyncRun(
       outcome.fetched,
       outcome.upserted,
       outcome.skipped,
+      outcome.rejected,
       outcome.errorMessage ?? null,
     ],
   );

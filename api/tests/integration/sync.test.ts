@@ -3,14 +3,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { createPostgresSyncStore } from '../../src/recalls/postgresSyncStore.js';
 import { countRecalls } from '../../src/recalls/repository.js';
 import type { OpenFdaClient, RecallsPage } from '../../src/services/openfda/client.js';
-import type { OpenFdaRecall } from '../../src/services/openfda/types.js';
 import { runSync, type SyncLogger } from '../../src/services/sync.js';
 import { cloneFixtureRecord } from '../helpers/fixtures.js';
 import { createTestPool, migrateTestDatabaseUp, resetTestDatabase } from './helpers.js';
 
 let pool: pg.Pool;
 
-function page(records: OpenFdaRecall[], nextUrl: string | null = null): RecallsPage {
+function page(records: unknown[], nextUrl: string | null = null): RecallsPage {
   return { results: records, total: records.length, nextUrl };
 }
 
@@ -45,12 +44,13 @@ interface LatestRun {
   fetched_count: number;
   upserted_count: number;
   skipped_count: number;
+  rejected_count: number;
   error_message: string | null;
 }
 
 async function latestRun(): Promise<LatestRun> {
   const result = await pool.query<LatestRun>(
-    `SELECT status, fetched_count, upserted_count, skipped_count, error_message
+    `SELECT status, fetched_count, upserted_count, skipped_count, rejected_count, error_message
        FROM sync_runs
       ORDER BY id DESC
       LIMIT 1`,
@@ -113,7 +113,7 @@ describe('sync integration', () => {
 
     const summary = await runSync({ client, store, logger });
 
-    expect(summary).toMatchObject({ fetched: 3, upserted: 2, skipped: 1, pages: 2 });
+    expect(summary).toMatchObject({ fetched: 3, upserted: 2, skipped: 1, rejected: 0, pages: 2 });
     expect(await countRecalls(pool)).toBe(2);
 
     const run = await latestRun();
@@ -122,7 +122,31 @@ describe('sync integration', () => {
       fetched_count: 3,
       upserted_count: 2,
       skipped_count: 1,
+      rejected_count: 0,
       error_message: null,
+    });
+  });
+
+  it('stores the rejected count and keeps valid records from the same page', async () => {
+    const client = makeClient([
+      page([
+        cloneFixtureRecord(0),
+        { event_id: 'evt-invalid', recall_number: 42 },
+        cloneFixtureRecord(2),
+      ]),
+    ]);
+    const store = createPostgresSyncStore(pool);
+
+    const summary = await runSync({ client, store, logger: makeLogger() });
+
+    expect(summary).toMatchObject({ fetched: 3, upserted: 2, skipped: 0, rejected: 1 });
+    expect(await countRecalls(pool)).toBe(2);
+    expect(await latestRun()).toMatchObject({
+      status: 'success',
+      fetched_count: 3,
+      upserted_count: 2,
+      skipped_count: 0,
+      rejected_count: 1,
     });
   });
 

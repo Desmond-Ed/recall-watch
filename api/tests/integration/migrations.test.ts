@@ -38,6 +38,19 @@ describe('migrations', () => {
     const extension = await pool.query("SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm'");
     expect(extension.rowCount).toBe(1);
 
+    const syncRunColumns = await pool.query<{ column_name: string }>(
+      `SELECT column_name
+         FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'sync_runs'
+          AND column_name IN ('skipped_count', 'rejected_count')
+        ORDER BY column_name`,
+    );
+    expect(syncRunColumns.rows.map((row) => row.column_name)).toEqual([
+      'rejected_count',
+      'skipped_count',
+    ]);
+
     const indexes = await pool.query<{ indexname: string }>(
       "SELECT indexname FROM pg_indexes WHERE tablename = 'recalls' ORDER BY indexname",
     );

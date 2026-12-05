@@ -1,5 +1,5 @@
 import type { Logger } from 'pino';
-import { openFdaResponseSchema, type OpenFdaRecall } from './types.js';
+import { openFdaResponseSchema } from './types.js';
 
 export const DEFAULT_OPENFDA_BASE_URL = 'https://api.fda.gov/drug/enforcement.json';
 export const DEFAULT_LIMIT = 1000;
@@ -38,7 +38,7 @@ export interface FetchRecallsPageOptions {
 }
 
 export interface RecallsPage {
-  results: OpenFdaRecall[];
+  results: unknown[];
   total: number;
   nextUrl: string | null;
 }

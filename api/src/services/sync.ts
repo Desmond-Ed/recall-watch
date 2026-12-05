@@ -2,6 +2,7 @@ import { sanitizeErrorMessage } from '../errors.js';
 import { mapRecall } from '../recalls/map.js';
 import type { RecallRow } from '../recalls/types.js';
 import type { OpenFdaClient } from './openfda/client.js';
+import { openFdaRecallSchema } from './openfda/types.js';
 
 export const SYNC_PAGE_LIMIT = 1000;
 
@@ -11,6 +12,7 @@ export interface SyncCounts {
   fetched: number;
   upserted: number;
   skipped: number;
+  rejected: number;
 }
 
 export interface SyncLogger {
@@ -68,6 +70,14 @@ export function formatFdaDate(date: Date): string {
   return `${year}${month}${day}`;
 }
 
+function readEventId(record: unknown): string | null {
+  if (typeof record !== 'object' || record === null || !('event_id' in record)) {
+    return null;
+  }
+  const value = (record as { event_id?: unknown }).event_id;
+  return typeof value === 'string' ? value : null;
+}
+
 export async function runSync(options: SyncOptions): Promise<SyncSummary> {
   if (options.max !== undefined && (!Number.isSafeInteger(options.max) || options.max <= 0)) {
     throw new Error('--max must be a positive integer');
@@ -91,6 +101,7 @@ export async function runSync(options: SyncOptions): Promise<SyncSummary> {
   let fetched = 0;
   let upserted = 0;
   let skipped = 0;
+  let rejected = 0;
   let pages = 0;
 
   try {
@@ -104,13 +115,23 @@ export async function runSync(options: SyncOptions): Promise<SyncSummary> {
       const rows: RecallRow[] = [];
 
       for (const record of records) {
-        const mapped = mapRecall(record);
+        const parsed = openFdaRecallSchema.safeParse(record);
+        if (!parsed.success) {
+          rejected += 1;
+          options.logger.debug(
+            { eventId: readEventId(record) },
+            'rejected record that failed schema validation',
+          );
+          continue;
+        }
+
+        const mapped = mapRecall(parsed.data);
         if (mapped.ok) {
           rows.push(mapped.row);
         } else {
           skipped += 1;
           options.logger.debug(
-            { eventId: record.event_id },
+            { eventId: parsed.data.event_id },
             'skipped record without a usable recall_number',
           );
         }
@@ -121,7 +142,7 @@ export async function runSync(options: SyncOptions): Promise<SyncSummary> {
         upserted += await options.store.upsertPage(rows);
       }
 
-      options.logger.info({ pages, fetched, upserted, skipped }, 'sync page processed');
+      options.logger.info({ pages, fetched, upserted, skipped, rejected }, 'sync page processed');
 
       if (options.max !== undefined && fetched >= options.max) {
         break;
@@ -132,12 +153,12 @@ export async function runSync(options: SyncOptions): Promise<SyncSummary> {
       page = await options.client.fetchNextPage(page.nextUrl);
     }
 
-    const counts = { fetched, upserted, skipped };
+    const counts = { fetched, upserted, skipped, rejected };
     await options.store.finishRunSuccess(runId, counts);
     return { runId, pages, status: 'success', ...counts };
   } catch (error) {
     const message = sanitizeErrorMessage(error, options.redactValues);
-    const counts = { fetched, upserted, skipped };
+    const counts = { fetched, upserted, skipped, rejected };
     try {
       await options.store.finishRunFailure(runId, counts, message);
     } catch (recordError) {

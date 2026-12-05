@@ -42,7 +42,7 @@ export const openFdaRecallSchema = z.looseObject({
 
 export const openFdaResponseSchema = z.looseObject({
   meta: openFdaMetaSchema,
-  results: z.array(openFdaRecallSchema),
+  results: z.array(z.unknown()),
 });
 
 export type OpenFdaMeta = z.infer<typeof openFdaMetaSchema>;
