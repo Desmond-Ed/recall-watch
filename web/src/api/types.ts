@@ -75,6 +75,21 @@ export interface DrugSummaryResponse {
   data: DrugSummary;
 }
 
+export type SnapshotRecall = Omit<RecallDetail, 'openfda'>;
+
+export interface SnapshotMeta {
+  generatedAt: string;
+  recordCount: number;
+  earliestReportDate: string | null;
+  latestReportDate: string | null;
+  omittedFields: string[];
+}
+
+export type SnapshotInfo = Pick<
+  SnapshotMeta,
+  'generatedAt' | 'recordCount' | 'earliestReportDate' | 'latestReportDate'
+>;
+
 export interface ApiErrorBody {
   error: {
     code: string;

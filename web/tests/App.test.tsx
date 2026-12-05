@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import { createFakeDataSource } from './fakeDataSource';
 import { makeDrugSummary, makeRecall, makeRecallDetail, makeRecallPage } from './fixtures';
@@ -111,5 +111,21 @@ describe('App search results', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('Five newest recalls')).toBeInTheDocument();
     expect(getDrugSummary).toHaveBeenCalledWith('semaglutide');
+  });
+
+  it('shows a static snapshot banner when the data source reports one', async () => {
+    const { dataSource } = createFakeDataSource();
+    dataSource.getSnapshotInfo = vi.fn().mockResolvedValue({
+      generatedAt: '2026-12-05T06:00:00.000Z',
+      recordCount: 18201,
+      earliestReportDate: '2012-06-20',
+      latestReportDate: '2026-11-25',
+    });
+
+    render(<App dataSource={dataSource} />);
+
+    expect(await screen.findByText('Static snapshot')).toBeInTheDocument();
+    expect(screen.getByText(/generated 2026-12-05/)).toBeInTheDocument();
+    expect(screen.getByText(/18201 recalls/)).toBeInTheDocument();
   });
 });

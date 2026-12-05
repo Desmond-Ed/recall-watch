@@ -55,6 +55,15 @@ body {
   gap: 1rem;
 }
 
+.snapshot-banner {
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-left-width: 4px;
+  border-radius: 8px;
+  padding: 0.6rem 1rem;
+  font-size: 0.9rem;
+}
+
 .search-form {
   display: flex;
   flex-wrap: wrap;
