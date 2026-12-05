@@ -1,6 +1,7 @@
 import { loadScriptConfig } from '../config.js';
 import { loadRepoEnv } from '../env.js';
 import { sanitizeErrorMessage } from '../errors.js';
+import { auditNameFields } from '../recalls/quality.js';
 import { createOpenFdaClient, type FetchFn } from '../services/openfda/client.js';
 import { openFdaRecallSchema } from '../services/openfda/types.js';
 
@@ -126,6 +127,7 @@ const summary = {
   duplicateRows,
   schemaFailures,
   schemaFailureFields: Object.fromEntries([...fieldFailures.entries()].sort()),
+  nameFields: auditNameFields(rawRecords),
   classification: distinctCounts('classification'),
   status: distinctCounts('status'),
   voluntaryMandated: distinctCounts('voluntary_mandated'),
