@@ -485,3 +485,21 @@ Entries use this format:
 - **Alternatives:** Keep exporting one 21.2 MB `recalls.json`; export per-recall JSON files (18,201 files); omit detail fields from the demo entirely.
 - **Measurement command:** `npm run snapshot` from `api` on 2026-12-06 (`recordCount: 18201`, `recallsIndexBytes: 15297270`, `detailsTotalBytes: 6209187`, `detailBucketCount: 15`, `metaBytes: 413`).
 - **Tests:** `tests/recalls/snapshot.test.ts`.
+
+- **Date:** 2026-12-06
+- **Decision:** Upgrade `web/src/api/staticRecallDataSource.ts` to read the v2 snapshot (`meta.json`, `recalls-index.json`, and lazy `details/<bucket>.json` files), clear rejected promises on failure, wrap `globalThis.localStorage` in `try/catch` via `web/src/api/storage.ts`, keep demo watch list operations independent of snapshot loading, enforce the 50-item cap and 200-char limit, and collapse internal whitespace when matching drug terms.
+- **Reason:** Caching a rejected promise permanently broke Retry after a transient fetch failure, unguarded `localStorage` access threw in strict browsers, and loading `meta.json` separately lets the snapshot banner render before fetching the 15.3 MB index while deferring detail buckets until a recall is opened. Matching API normalization and watch list validation keeps demo mode consistent with the HTTP adapter.
+- **Alternatives:** Keep loading a single 21.2 MB snapshot upfront; block demo watch list calls on index download; skip validation in local watch list storage.
+- **Tests:** `web/tests/staticRecallDataSource.test.ts`.
+
+- **Date:** 2026-12-06
+- **Decision:** Harden `web/src/api/httpRecallDataSource.ts` with `CLIENT_ID_PATTERN` validation, `crypto.getRandomValues` fallback ID generation, 15,000 ms request timeouts combined with caller `AbortSignal` support, and `seenThrough` forwarding on `markWatchlistSeen`. Wire `AbortController` across `useRecalls`, `RecallDetailView`, `DrugSummaryView`, `WatchlistPanel`, and `App`.
+- **Reason:** A corrupt `localStorage` client id previously caused persistent `400 CLIENT_ID_REQUIRED` errors, hung requests had no timeout, and forwarding `checkedAt` as `seenThrough` prevents marking newer alerts as seen accidentally.
+- **Alternatives:** Trust any 8-character stored value; leave requests without timeouts or abort cleanup.
+- **Tests:** `web/tests/httpRecallDataSource.test.ts` and `web/tests/App.test.tsx`.
+
+- **Date:** 2026-12-06
+- **Decision:** Preserve `SearchForm` filter inputs and `WatchlistPanel` state by keeping the search pane mounted with `hidden` while viewing details or summaries, sync views with URL hash navigation (`#/`, `#/recalls/<number>`, `#/drugs/<name>`) via `web/src/lib/hashRoute.ts`, return to `DrugSummaryView` when opening a recall from a summary, fix `WatchlistPanel` duplicate alert keys by including `drugTerm`, add a "Watch this drug" action on `DrugSummaryView`, and add meta description, SVG favicon, `:focus-visible`, and distinct Class I/II/III badge styles.
+- **Reason:** Unmounting the search view wiped active filter inputs and triggered duplicate watch list fetches on every return, hash routing enables browser Back/Forward without adding a router dependency, and including `drugTerm` in alert keys prevents React key collisions when multiple watched terms match the same recall.
+- **Alternatives:** Add `react-router-dom`; unmount the search pane and copy state into external storage.
+- **Tests:** `web/tests/WatchlistPanel.test.tsx` and `web/tests/App.test.tsx`.
