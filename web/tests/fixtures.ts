@@ -1,4 +1,11 @@
-import type { DrugSummary, RecallDetail, RecallListItem, RecallPage } from '../src/api/types';
+import type {
+  DrugSummary,
+  RecallDetail,
+  RecallListItem,
+  RecallPage,
+  WatchlistAlerts,
+  WatchlistItem,
+} from '../src/api/types';
 
 export function makeRecall(overrides: Partial<RecallListItem> = {}): RecallListItem {
   return {
@@ -67,6 +74,23 @@ export function makeDrugSummary(overrides: Partial<DrugSummary> = {}): DrugSumma
     byClassification: [{ classification: 'Class II', count: 2 }],
     byStatus: [{ status: 'Ongoing', count: 2 }],
     recentRecalls: [makeRecall()],
+    ...overrides,
+  };
+}
+
+export function makeWatchlistItem(overrides: Partial<WatchlistItem> = {}): WatchlistItem {
+  return {
+    drugTerm: 'semaglutide',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    lastSeenAt: '2026-01-01T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+export function makeWatchlistAlerts(overrides: Partial<WatchlistAlerts> = {}): WatchlistAlerts {
+  return {
+    newRecalls: [],
+    updatedRecalls: [],
     ...overrides,
   };
 }

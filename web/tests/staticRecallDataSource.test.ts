@@ -178,3 +178,80 @@ describe('static recall data source loader', () => {
     });
   });
 });
+
+function createMemoryStorage() {
+  const store = new Map<string, string>();
+  return {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      store.set(key, value);
+    },
+    dump: () => store,
+  };
+}
+
+describe('static recall data source watch list', () => {
+  it('adds one normalized term and removes it without caring about case', async () => {
+    const storage = createMemoryStorage();
+    const source = createStaticRecallDataSourceFromData(
+      { recalls: records, meta },
+      { storage, now: () => new Date('2026-04-01T12:00:00.000Z') },
+    );
+
+    const item = await source.addToWatchlist('  Semaglutide ');
+    expect(item).toEqual({
+      drugTerm: 'semaglutide',
+      createdAt: '2026-04-01T12:00:00.000Z',
+      lastSeenAt: '2026-04-01T12:00:00.000Z',
+    });
+
+    const duplicate = await source.addToWatchlist('SEMAGLUTIDE');
+    expect(duplicate).toEqual(item);
+    expect(await source.listWatchlist()).toHaveLength(1);
+
+    await source.removeFromWatchlist('SEMAGLUTIDE');
+    expect(await source.listWatchlist()).toEqual([]);
+  });
+
+  it('persists the watch list and mark-seen timestamp in storage', async () => {
+    const storage = createMemoryStorage();
+    const first = createStaticRecallDataSourceFromData(
+      { recalls: records, meta },
+      { storage, now: () => new Date('2026-04-01T12:00:00.000Z') },
+    );
+    await first.addToWatchlist('metformin');
+
+    const second = createStaticRecallDataSourceFromData(
+      { recalls: records, meta },
+      { storage, now: () => new Date('2026-04-02T09:30:00.000Z') },
+    );
+    expect(await second.listWatchlist()).toEqual([
+      {
+        drugTerm: 'metformin',
+        createdAt: '2026-04-01T12:00:00.000Z',
+        lastSeenAt: '2026-04-01T12:00:00.000Z',
+      },
+    ]);
+
+    await second.markWatchlistSeen();
+    const afterSeen = await second.listWatchlist();
+    expect(afterSeen).toEqual([
+      {
+        drugTerm: 'metformin',
+        createdAt: '2026-04-01T12:00:00.000Z',
+        lastSeenAt: '2026-04-02T09:30:00.000Z',
+      },
+    ]);
+
+    const stored = JSON.parse(storage.dump().get('recall-watch.watchlist.v1') ?? '[]') as Array<{
+      drugTerm: string;
+    }>;
+    expect(stored[0]?.drugTerm).toBe('metformin');
+  });
+
+  it('returns no alerts in demo mode', async () => {
+    const source = createStaticRecallDataSourceFromData({ recalls: records, meta });
+
+    expect(await source.getWatchlistAlerts()).toEqual({ newRecalls: [], updatedRecalls: [] });
+  });
+});

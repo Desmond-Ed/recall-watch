@@ -6,6 +6,7 @@ import { DrugSummaryView } from './components/DrugSummaryView';
 import { RecallDetailView } from './components/RecallDetailView';
 import { RecallResults } from './components/RecallResults';
 import { SearchForm } from './components/SearchForm';
+import { WatchlistPanel } from './components/WatchlistPanel';
 import { useRecalls } from './hooks/useRecalls';
 
 type View =
@@ -73,6 +74,10 @@ export function App({ dataSource = httpRecallDataSource }: AppProps) {
               error={recalls.error}
               onRetry={recalls.retry}
               onPageChange={recalls.goToPage}
+              onOpenRecall={(recallNumber) => setView({ name: 'detail', recallNumber })}
+            />
+            <WatchlistPanel
+              dataSource={dataSource}
               onOpenRecall={(recallNumber) => setView({ name: 'detail', recallNumber })}
             />
           </>

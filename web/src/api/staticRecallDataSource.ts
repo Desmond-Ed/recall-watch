@@ -1,4 +1,5 @@
 import type { RecallDataSource, RecallListQuery } from './RecallDataSource';
+import type { StorageLike } from './storage';
 import type {
   ClassificationCount,
   DrugSummary,
@@ -9,12 +10,15 @@ import type {
   SnapshotMeta,
   SnapshotRecall,
   StatusCount,
+  WatchlistAlerts,
+  WatchlistItem,
 } from './types';
 
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 100;
 const MAX_PAGE = 100000;
 const RECENT_RECALL_LIMIT = 5;
+const WATCHLIST_STORAGE_KEY = 'recall-watch.watchlist.v1';
 
 export interface SnapshotData {
   recalls: SnapshotRecall[];
@@ -24,6 +28,13 @@ export interface SnapshotData {
 export interface StaticRecallDataSourceOptions {
   baseUrl?: string;
   fetchImpl?: typeof fetch;
+  storage?: StorageLike | null;
+  now?: () => Date;
+}
+
+export interface StaticFromDataOptions {
+  storage?: StorageLike | null;
+  now?: () => Date;
 }
 
 interface IndexedRecall {
@@ -164,7 +175,90 @@ function toListItem(recall: SnapshotRecall): RecallListItem {
   return { ...recall };
 }
 
-export function createStaticRecallDataSourceFromData(data: SnapshotData): RecallDataSource {
+function isWatchlistItem(value: unknown): value is WatchlistItem {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const item = value as Record<string, unknown>;
+  return (
+    typeof item.drugTerm === 'string' &&
+    typeof item.createdAt === 'string' &&
+    typeof item.lastSeenAt === 'string'
+  );
+}
+
+function createLocalWatchlist(storage: StorageLike | null, now: () => Date) {
+  let items: WatchlistItem[] | null = null;
+
+  function load(): WatchlistItem[] {
+    if (items) {
+      return items;
+    }
+    items = [];
+    if (storage) {
+      try {
+        const raw = storage.getItem(WATCHLIST_STORAGE_KEY);
+        if (raw) {
+          const parsed: unknown = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            items = parsed.filter(isWatchlistItem);
+          }
+        }
+      } catch {
+        items = [];
+      }
+    }
+    return items;
+  }
+
+  function persist(): void {
+    if (!storage) {
+      return;
+    }
+    try {
+      storage.setItem(WATCHLIST_STORAGE_KEY, JSON.stringify(items ?? []));
+    } catch {
+      // A blocked storage must not stop the watch list from working.
+    }
+  }
+
+  return {
+    list(): WatchlistItem[] {
+      return load().map((item) => ({ ...item }));
+    },
+    add(term: string): WatchlistItem {
+      const current = load();
+      const drugTerm = term.trim().toLowerCase();
+      const existing = current.find((item) => item.drugTerm === drugTerm);
+      if (existing) {
+        return { ...existing };
+      }
+      const timestamp = now().toISOString();
+      const item: WatchlistItem = { drugTerm, createdAt: timestamp, lastSeenAt: timestamp };
+      current.push(item);
+      persist();
+      return { ...item };
+    },
+    remove(term: string): void {
+      const drugTerm = term.trim().toLowerCase();
+      items = load().filter((item) => item.drugTerm !== drugTerm);
+      persist();
+    },
+    markSeen(): void {
+      const timestamp = now().toISOString();
+      items = load().map((item) => ({ ...item, lastSeenAt: timestamp }));
+      persist();
+    },
+    alerts(): WatchlistAlerts {
+      return { newRecalls: [], updatedRecalls: [] };
+    },
+  };
+}
+
+export function createStaticRecallDataSourceFromData(
+  data: SnapshotData,
+  options: StaticFromDataOptions = {},
+): RecallDataSource {
   const indexed: IndexedRecall[] = data.recalls
     .map((recall) => ({ recall, searchText: buildSearchText(recall) }))
     .sort((a, b) => compareRecalls(a.recall, b.recall));
@@ -175,6 +269,11 @@ export function createStaticRecallDataSourceFromData(data: SnapshotData): Recall
     earliestReportDate: data.meta.earliestReportDate,
     latestReportDate: data.meta.latestReportDate,
   };
+
+  const watchlist = createLocalWatchlist(
+    options.storage ?? null,
+    options.now ?? (() => new Date()),
+  );
 
   return {
     async listRecalls(query: RecallListQuery): Promise<RecallPage> {
@@ -212,6 +311,26 @@ export function createStaticRecallDataSourceFromData(data: SnapshotData): Recall
     async getSnapshotInfo(): Promise<SnapshotInfo> {
       return snapshotInfo;
     },
+
+    async listWatchlist(): Promise<WatchlistItem[]> {
+      return watchlist.list();
+    },
+
+    async addToWatchlist(drugTerm: string): Promise<WatchlistItem> {
+      return watchlist.add(drugTerm);
+    },
+
+    async removeFromWatchlist(drugTerm: string): Promise<void> {
+      watchlist.remove(drugTerm);
+    },
+
+    async getWatchlistAlerts(): Promise<WatchlistAlerts> {
+      return watchlist.alerts();
+    },
+
+    async markWatchlistSeen(): Promise<void> {
+      watchlist.markSeen();
+    },
   };
 }
 
@@ -232,6 +351,13 @@ export function createStaticRecallDataSource(
 ): RecallDataSource {
   const baseUrl = options.baseUrl ?? `${import.meta.env.BASE_URL}snapshot`;
   const fetchImpl = options.fetchImpl ?? fetch;
+  const storage =
+    options.storage === undefined
+      ? typeof globalThis.localStorage === 'undefined'
+        ? null
+        : globalThis.localStorage
+      : options.storage;
+  const now = options.now ?? (() => new Date());
 
   let dataPromise: Promise<SnapshotData> | null = null;
   function load(): Promise<SnapshotData> {
@@ -247,7 +373,9 @@ export function createStaticRecallDataSource(
   let sourcePromise: Promise<RecallDataSource> | null = null;
   function source(): Promise<RecallDataSource> {
     if (!sourcePromise) {
-      sourcePromise = load().then(createStaticRecallDataSourceFromData);
+      sourcePromise = load().then((data) =>
+        createStaticRecallDataSourceFromData(data, { storage, now }),
+      );
     }
     return sourcePromise;
   }
@@ -265,6 +393,21 @@ export function createStaticRecallDataSource(
     async getSnapshotInfo() {
       const info = await (await source()).getSnapshotInfo?.();
       return info ?? null;
+    },
+    async listWatchlist() {
+      return (await source()).listWatchlist();
+    },
+    async addToWatchlist(drugTerm) {
+      return (await source()).addToWatchlist(drugTerm);
+    },
+    async removeFromWatchlist(drugTerm) {
+      await (await source()).removeFromWatchlist(drugTerm);
+    },
+    async getWatchlistAlerts() {
+      return (await source()).getWatchlistAlerts();
+    },
+    async markWatchlistSeen() {
+      await (await source()).markWatchlistSeen();
     },
   };
 }

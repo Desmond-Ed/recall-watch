@@ -12,7 +12,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 function makeFetch(...responses: Response[]) {
   const queue = [...responses];
-  return vi.fn(async () => {
+  return vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => {
     const next = queue.shift();
     if (!next) {
       throw new Error('No queued response');
@@ -113,5 +113,96 @@ describe('createHttpRecallDataSource', () => {
       status: 500,
       message: 'Request failed with status 500',
     });
+  });
+
+  it('sends the client id only on watch list requests', async () => {
+    const fetchImpl = makeFetch(jsonResponse({ data: [] }), jsonResponse({ data: [] }));
+    const dataSource = createHttpRecallDataSource({
+      baseUrl: 'http://api.test',
+      fetchImpl: asFetch(fetchImpl),
+      clientId: 'client-123',
+      storage: null,
+    });
+
+    await dataSource.listWatchlist();
+    await dataSource.listRecalls({});
+
+    expect(fetchImpl).toHaveBeenNthCalledWith(1, 'http://api.test/watchlist', {
+      headers: { Accept: 'application/json', 'X-Client-Id': 'client-123' },
+    });
+    expect(fetchImpl).toHaveBeenNthCalledWith(2, 'http://api.test/recalls', {
+      headers: { Accept: 'application/json' },
+    });
+  });
+
+  it('adds a watch item with a trimmed term and returns the item', async () => {
+    const item = {
+      drugTerm: 'semaglutide',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      lastSeenAt: '2026-01-01T00:00:00.000Z',
+    };
+    const fetchImpl = makeFetch(jsonResponse({ data: item }, 201));
+    const dataSource = createHttpRecallDataSource({
+      baseUrl: 'http://api.test',
+      fetchImpl: asFetch(fetchImpl),
+      clientId: 'client-123',
+      storage: null,
+    });
+
+    const result = await dataSource.addToWatchlist('  semaglutide ');
+
+    expect(fetchImpl).toHaveBeenCalledWith('http://api.test/watchlist', {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'X-Client-Id': 'client-123',
+      },
+      body: JSON.stringify({ drugTerm: 'semaglutide' }),
+    });
+    expect(result).toEqual(item);
+  });
+
+  it('removes a watch item by encoded drug term', async () => {
+    const fetchImpl = makeFetch(jsonResponse(undefined, 204));
+    const dataSource = createHttpRecallDataSource({
+      baseUrl: 'http://api.test',
+      fetchImpl: asFetch(fetchImpl),
+      clientId: 'client-123',
+      storage: null,
+    });
+
+    await dataSource.removeFromWatchlist('  Metformin / ER ');
+
+    expect(fetchImpl).toHaveBeenCalledWith('http://api.test/watchlist/Metformin%20%2F%20ER', {
+      method: 'DELETE',
+      headers: { Accept: 'application/json', 'X-Client-Id': 'client-123' },
+    });
+  });
+
+  it('generates a client id and reuses the value stored in storage', async () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, value);
+      },
+    };
+    const fetchImpl = makeFetch(jsonResponse({ data: [] }), jsonResponse({ data: [] }));
+    const dataSource = createHttpRecallDataSource({
+      baseUrl: 'http://api.test',
+      fetchImpl: asFetch(fetchImpl),
+      storage,
+    });
+
+    await dataSource.listWatchlist();
+    await dataSource.listWatchlist();
+
+    const firstHeaders = fetchImpl.mock.calls[0]?.[1]?.headers as Record<string, string>;
+    const secondHeaders = fetchImpl.mock.calls[1]?.[1]?.headers as Record<string, string>;
+    const generated = firstHeaders['X-Client-Id'];
+    expect(generated).toBeTruthy();
+    expect(secondHeaders['X-Client-Id']).toBe(generated);
+    expect(store.get('recall-watch.client-id')).toBe(generated);
   });
 });

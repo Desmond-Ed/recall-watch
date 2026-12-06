@@ -96,3 +96,46 @@ export interface ApiErrorBody {
     message: string;
   };
 }
+
+export interface WatchlistItem {
+  drugTerm: string;
+  createdAt: string;
+  lastSeenAt: string;
+}
+
+export type RecallChangeField = 'status' | 'classification' | 'terminationDate';
+
+export interface RecallChange {
+  field: RecallChangeField;
+  before: string | null;
+  after: string | null;
+}
+
+export interface NewRecallAlert {
+  drugTerm: string;
+  recall: RecallListItem;
+}
+
+export interface UpdatedRecallAlert {
+  drugTerm: string;
+  changedAt: string;
+  changes: RecallChange[];
+  recall: RecallListItem;
+}
+
+export interface WatchlistAlerts {
+  newRecalls: NewRecallAlert[];
+  updatedRecalls: UpdatedRecallAlert[];
+}
+
+export interface WatchlistListResponse {
+  data: WatchlistItem[];
+}
+
+export interface WatchlistItemResponse {
+  data: WatchlistItem;
+}
+
+export interface WatchlistAlertsResponse {
+  data: WatchlistAlerts;
+}
