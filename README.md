@@ -9,6 +9,52 @@ Live demo (static snapshot): https://desmond-ed.github.io/recall-watch/
 **Work in progress.** This project is being built in phases. Features that are
 not yet implemented will be documented as such.
 
+![recall-watch dashboard](docs/screenshot-dashboard.png)
+
+The dashboard searches stored recalls, shows a recall detail and a per drug
+summary, and keeps a watch list of followed drugs. The screenshot is the local
+full stack on 2026-12-06.
+
+## What it does
+
+- Syncs the openFDA drug enforcement dataset into PostgreSQL.
+- Serves search, single recall, drug summary and health endpoints.
+- Tracks recall changes and keeps an anonymous per browser watch list.
+- Shows new and updated recalls for watched drugs since the browser last looked.
+- Publishes a free static snapshot demo on GitHub Pages from the same sync code.
+
+This is an information tool, not medical advice. openFDA recall data does not
+prove harm.
+
+## Quick start
+
+Requirements: Node 20 or newer, npm, Docker with Compose, and a free port for
+PostgreSQL (the example uses 5434).
+
+```bash
+git clone https://github.com/Desmond-Ed/recall-watch.git
+cd recall-watch
+cp .env.example .env   # Windows PowerShell: copy .env.example .env
+docker compose up -d
+
+cd api
+npm install
+npm run migrate:up
+npm run sync
+npm run dev
+```
+
+In a second terminal:
+
+```bash
+cd web
+npm install
+npm run dev
+```
+
+Open the printed web URL (default `http://localhost:5173`). The rest of this
+file explains each part, the demo build and the tests.
+
 ## Local database
 
 Copy `.env.example` to `.env`, then run `docker compose up -d` from this
@@ -244,6 +290,56 @@ UTC and can also be started manually. It starts PostgreSQL, applies migrations,
 syncs openFDA, writes the snapshot, builds the demo and deploys GitHub Pages.
 GitHub Pages is enabled with Source: GitHub Actions, and the workflow has
 deployed the site successfully.
+
+## Data source, licence and terms
+
+The data comes from the openFDA drug enforcement endpoint at
+https://api.fda.gov/drug/enforcement.json. The openFDA terms of service
+(https://open.fda.gov/terms/) say that, unless marked otherwise, openFDA
+content and data are public domain under a Creative Commons CC0 1.0 Universal
+dedication, so they can be copied, modified and redistributed, including for
+commercial use, without permission. Some works may not be public domain and are
+marked with a warning in the relevant documentation. Attribution is not
+required but is requested, with the example citation: "Data provided by the
+U.S. Food and Drug Administration (https://open.fda.gov)".
+
+The service is offered "as is" and "as-available" with no warranty. openFDA may
+limit access or calls, and may monitor use to manage load and prevent abuse.
+The authentication page (https://open.fda.gov/apis/authentication/) lists the
+standard limits as 240 requests per minute and 1,000 requests per day per IP
+address without a key, or 240 per minute and 120,000 per day per key. A free key
+can be added with `OPENFDA_API_KEY`. The sync makes about 19 requests for a full
+dataset, so the daily limit was not a problem in practice, but these are the
+documented limits, not a measured result.
+
+The openFDA data is a record of enforcement actions. It is not medical advice
+and it does not prove that a product caused harm.
+
+## Quality checks
+
+Lighthouse 13.7.0 was run on the deployed demo on 2026-12-06 with the command
+below. Scores: performance 75, accessibility 100, best practices 96, SEO 90.
+The performance score is limited by the large static snapshot and is not a
+claim about other hardware or networks.
+
+```bash
+npx lighthouse https://desmond-ed.github.io/recall-watch/ \
+  --only-categories=performance,accessibility,best-practices,seo
+```
+
+`npm audit` was run on 2026-12-06 and both packages reported 0 vulnerabilities
+after `npm audit fix` updated two transitive `api` dependencies.
+
+## Limitations
+
+- The live demo is a static snapshot updated by a weekly GitHub Action. It is
+  not the live API and its watch list alerts are always empty.
+- There are no user accounts or logins. The watch list uses an anonymous id that
+  is not authentication.
+- The hosted API is not deployed. The API runs locally with Docker Compose.
+- Rate limiting is in memory and per process. It does not cover reads.
+- The project is not production ready. See `docs/architecture.md` for the full
+  list of what is and is not covered.
 
 ## Disclaimer
 
