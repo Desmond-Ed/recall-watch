@@ -50,9 +50,9 @@ describe('migrations', () => {
     const watchlistUniques = await pool.query<{ indexname: string }>(
       "SELECT indexname FROM pg_indexes WHERE tablename = 'watchlist' ORDER BY indexname",
     );
-    expect(watchlistUniques.rows.map((row) => row.indexname)).toContain(
-      'watchlist_client_id_drug_term_key',
-    );
+    const watchlistIndexes = watchlistUniques.rows.map((row) => row.indexname);
+    expect(watchlistIndexes).toContain('watchlist_client_id_drug_term_key');
+    expect(watchlistIndexes).not.toContain('watchlist_client_id_idx');
 
     const syncRunColumns = await pool.query<{ column_name: string }>(
       `SELECT column_name
@@ -71,9 +71,12 @@ describe('migrations', () => {
       "SELECT indexname FROM pg_indexes WHERE tablename = 'recalls' ORDER BY indexname",
     );
     const indexNames = indexes.rows.map((row) => row.indexname);
-    expect(indexNames).toContain('recalls_report_date_idx');
-    expect(indexNames).toContain('recalls_classification_idx');
+    expect(indexNames).toContain('recalls_report_date_recall_number_idx');
+    expect(indexNames).toContain('recalls_lower_classification_idx');
+    expect(indexNames).toContain('recalls_lower_status_idx');
     expect(indexNames).toContain('recalls_search_text_trgm_idx');
+    expect(indexNames).not.toContain('recalls_report_date_idx');
+    expect(indexNames).not.toContain('recalls_classification_idx');
 
     await migrateTestDatabaseDown();
     expect(await publicTables()).toEqual([]);
