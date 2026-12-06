@@ -1,6 +1,10 @@
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createPostgresSyncStore } from '../../src/recalls/postgresSyncStore.js';
+import {
+  createPostgresSyncStore,
+  SYNC_LOCK_CLASS_ID,
+  SYNC_LOCK_KEY_ID,
+} from '../../src/recalls/postgresSyncStore.js';
 import { countRecalls } from '../../src/recalls/repository.js';
 import type { OpenFdaClient, RecallsPage } from '../../src/services/openfda/client.js';
 import { runSync, type SyncLogger } from '../../src/services/sync.js';
@@ -150,17 +154,76 @@ describe('sync integration', () => {
     });
   });
 
-  it('leaves the row count unchanged when the same pages sync twice', async () => {
+  it('leaves the row count unchanged and reports zero upserts when the same pages sync twice', async () => {
     const client = makeClient([
       page([cloneFixtureRecord(0), cloneFixtureRecord(1)], 'https://next-page'),
       page([cloneFixtureRecord(2)]),
     ]);
     const store = createPostgresSyncStore(pool);
 
-    await runSync({ client, store, logger: makeLogger() });
+    const first = await runSync({ client, store, logger: makeLogger() });
+    expect(first.upserted).toBe(3);
     expect(await countRecalls(pool)).toBe(3);
 
-    await runSync({ client, store, logger: makeLogger() });
+    const second = await runSync({ client, store, logger: makeLogger() });
+    expect(second.upserted).toBe(0);
     expect(await countRecalls(pool)).toBe(3);
+  });
+
+  it('rolls back an entire page inside upsertPage when an error happens mid-transaction', async () => {
+    const rows = Array.from({ length: 101 }, (_, index) => ({
+      ...cloneFixtureRecord(0),
+      recall_number: `ROLLBACK-${index}`,
+      event_id: `evt-${index}`,
+    }));
+    const store = createPostgresSyncStore(pool);
+    const { mapRecall } = await import('../../src/recalls/map.js');
+    const mapped = rows.map((record) => {
+      const result = mapRecall(record);
+      if (!result.ok) {
+        throw new Error('Expected mapped row');
+      }
+      return result.row;
+    });
+    mapped[100] = {
+      ...mapped[100]!,
+      raw: null as unknown as Record<string, unknown>,
+    };
+
+    const client = makeClient([page(rows)]);
+    const badStore = {
+      ...store,
+      upsertPage: async () => store.upsertPage(mapped),
+    };
+
+    await expect(runSync({ client, store: badStore, logger: makeLogger() })).rejects.toThrow();
+    expect(await countRecalls(pool)).toBe(0);
+    expect(await latestRun()).toMatchObject({ status: 'failed' });
+  });
+
+  it('prevents overlapping sync runs with the 2-arg advisory lock', async () => {
+    const lockClient = await pool.connect();
+    try {
+      const lock = await lockClient.query<{ acquired: boolean }>(
+        'SELECT pg_try_advisory_lock($1::int4, $2::int4) AS acquired',
+        [SYNC_LOCK_CLASS_ID, SYNC_LOCK_KEY_ID],
+      );
+      expect(lock.rows[0]?.acquired).toBe(true);
+
+      const store = createPostgresSyncStore(pool);
+      const client = makeClient([page([cloneFixtureRecord(0)])]);
+
+      await expect(runSync({ client, store, logger: makeLogger() })).rejects.toThrow(
+        'Another sync is already running',
+      );
+      const runs = await pool.query('SELECT 1 FROM sync_runs');
+      expect(runs.rowCount).toBe(0);
+    } finally {
+      await lockClient.query('SELECT pg_advisory_unlock($1::int4, $2::int4)', [
+        SYNC_LOCK_CLASS_ID,
+        SYNC_LOCK_KEY_ID,
+      ]);
+      lockClient.release();
+    }
   });
 });

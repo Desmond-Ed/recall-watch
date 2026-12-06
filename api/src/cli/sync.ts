@@ -12,6 +12,12 @@ import { runSync } from '../services/sync.js';
 loadRepoEnv();
 
 let redactValues: string[] = [];
+const controller = new AbortController();
+const handleSignal = () => {
+  controller.abort();
+};
+process.on('SIGINT', handleSignal);
+process.on('SIGTERM', handleSignal);
 
 try {
   const { values } = parseArgs({
@@ -45,6 +51,7 @@ try {
     max,
     since: values.since,
     redactValues,
+    signal: controller.signal,
   });
 
   logger.info(summary, 'sync finished');
@@ -52,5 +59,7 @@ try {
   console.error(sanitizeErrorMessage(error, redactValues));
   process.exitCode = 1;
 } finally {
+  process.off('SIGINT', handleSignal);
+  process.off('SIGTERM', handleSignal);
   await closePool();
 }

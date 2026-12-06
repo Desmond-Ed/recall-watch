@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg';
+import { isPool } from '../db/pool.js';
 import type { RecallRow } from './types.js';
 
 export type Queryable = Pool | PoolClient;
@@ -36,11 +37,15 @@ const INSERT_COLUMNS = [
 
 const CONFLICT_UPDATE_COLUMNS = INSERT_COLUMNS.filter((column) => column !== 'recall_number');
 
+const CHANGE_PREDICATE = CONFLICT_UPDATE_COLUMNS.map(
+  (column) => `recalls.${column} IS DISTINCT FROM EXCLUDED.${column}`,
+).join(' OR ');
+
 const INSERT_PREFIX = `INSERT INTO recalls (${INSERT_COLUMNS.join(', ')}) VALUES `;
 
 const INSERT_SUFFIX = ` ON CONFLICT (recall_number) DO UPDATE SET ${CONFLICT_UPDATE_COLUMNS.map(
   (column) => `${column} = EXCLUDED.${column}`,
-).join(', ')}, updated_at = now() RETURNING id`;
+).join(', ')}, updated_at = now() WHERE ${CHANGE_PREDICATE} RETURNING id`;
 
 function rowValues(row: RecallRow): unknown[] {
   return [
@@ -78,7 +83,9 @@ function deduplicateByRecallNumber(rows: RecallRow[]): RecallRow[] {
   for (const row of rows) {
     byNumber.set(row.recallNumber, row);
   }
-  return [...byNumber.values()];
+  return [...byNumber.values()].sort((a, b) =>
+    a.recallNumber < b.recallNumber ? -1 : a.recallNumber > b.recallNumber ? 1 : 0,
+  );
 }
 
 export interface ExistingRecallState {
@@ -108,7 +115,9 @@ async function fetchExistingRecallStates(
   const result = await db.query<ExistingRecallState>(
     `SELECT recall_number, status, classification, termination_date::text AS termination_date
        FROM recalls
-      WHERE recall_number = ANY($1::text[])`,
+      WHERE recall_number = ANY($1::text[])
+      ORDER BY recall_number ASC
+        FOR UPDATE`,
     [recallNumbers],
   );
   return new Map(result.rows.map((row) => [row.recall_number, row]));
@@ -186,7 +195,7 @@ async function insertRecallChanges(db: Queryable, changes: RecallChangeInput[]):
   }
 }
 
-export async function upsertRecalls(db: Queryable, rows: RecallRow[]): Promise<number> {
+async function upsertRecallsInClient(db: Queryable, rows: RecallRow[]): Promise<number> {
   const uniqueRows = deduplicateByRecallNumber(rows);
   let written = 0;
 
@@ -220,6 +229,32 @@ export async function upsertRecalls(db: Queryable, rows: RecallRow[]): Promise<n
   }
 
   return written;
+}
+
+export async function upsertRecalls(db: Queryable, rows: RecallRow[]): Promise<number> {
+  if (rows.length === 0) {
+    return 0;
+  }
+  if (!isPool(db)) {
+    return upsertRecallsInClient(db, rows);
+  }
+
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const written = await upsertRecallsInClient(client, rows);
+    await client.query('COMMIT');
+    return written;
+  } catch (error) {
+    try {
+      await client.query('ROLLBACK');
+    } catch {
+      // Preserve the original failure when rollback cannot run.
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 export async function countRecalls(db: Queryable): Promise<number> {

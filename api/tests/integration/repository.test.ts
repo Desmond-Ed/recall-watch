@@ -26,14 +26,24 @@ afterAll(async () => {
 });
 
 describe('recalls repository', () => {
-  it('upserts the five fixture records and stays at five on a second run', async () => {
+  it('upserts the five fixture records, skips unchanged rows and stays at five', async () => {
     const rows = fixtureRows();
 
     expect(await upsertRecalls(pool, rows)).toBe(5);
     expect(await countRecalls(pool)).toBe(5);
 
-    expect(await upsertRecalls(pool, rows)).toBe(5);
+    const before = await pool.query<{ updated_at: Date }>(
+      "SELECT updated_at FROM recalls WHERE recall_number = 'D-321-2016'",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(await upsertRecalls(pool, rows)).toBe(0);
     expect(await countRecalls(pool)).toBe(5);
+
+    const after = await pool.query<{ updated_at: Date }>(
+      "SELECT updated_at FROM recalls WHERE recall_number = 'D-321-2016'",
+    );
+    expect(after.rows[0]!.updated_at.getTime()).toBe(before.rows[0]!.updated_at.getTime());
   });
 
   it('updates a changed field and moves updated_at forward', async () => {

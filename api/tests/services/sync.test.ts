@@ -173,10 +173,36 @@ describe('runSync', () => {
     expect(summary).toMatchObject({ fetched: 3, upserted: 2, skipped: 0, rejected: 1 });
     expect(store.upsertedPages[0]).toHaveLength(2);
     expect(store.success?.counts).toEqual({ fetched: 3, upserted: 2, skipped: 0, rejected: 1 });
-    expect(logger.debug).toHaveBeenCalledWith(
-      { eventId: 'evt-invalid' },
+    expect(logger.warn).toHaveBeenCalledWith(
+      { eventId: 'evt-invalid', issues: ['recall_number'] },
       'rejected record that failed schema validation',
     );
+  });
+
+  it('records a failed sync run when aborted by an AbortSignal', async () => {
+    const store = new FakeStore();
+    const logger = makeLogger();
+    const controller = new AbortController();
+    const client: OpenFdaClient = {
+      async fetchRecallsPage() {
+        controller.abort();
+        return page([cloneFixtureRecord(0)]);
+      },
+      async fetchNextPage() {
+        throw new Error('unused');
+      },
+    };
+
+    await expect(runSync({ client, store, logger, signal: controller.signal })).rejects.toThrow(
+      'Sync aborted',
+    );
+
+    expect(store.success).toBeNull();
+    expect(store.failure).toMatchObject({
+      id: 'run-1',
+      counts: { fetched: 1, upserted: 0, skipped: 0, rejected: 0 },
+      message: 'Sync aborted',
+    });
   });
 
   it('passes --since as a report_date range ending today', async () => {
