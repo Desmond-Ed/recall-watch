@@ -10,6 +10,7 @@ import type { Queryable } from './recalls/repository.js';
 import { createDrugsRouter } from './routes/drugs.js';
 import { createHealthRouter } from './routes/health.js';
 import { createRecallsRouter } from './routes/recalls.js';
+import { createSyncRouter } from './routes/sync.js';
 import { createWatchlistRouter } from './routes/watchlist.js';
 
 export interface RateLimitOptions {
@@ -26,6 +27,7 @@ export interface AppOptions {
   writeIpRateLimit?: RateLimitOptions;
   readRateLimit?: RateLimitOptions;
   trustProxy?: boolean | number;
+  healthCheckTimeoutMs?: number;
 }
 
 export interface AppDeps extends AppOptions {
@@ -44,6 +46,7 @@ export function createApp({
   writeIpRateLimit = { windowMs: 60_000, max: 120 },
   readRateLimit = { windowMs: 60_000, max: 300 },
   trustProxy = false,
+  healthCheckTimeoutMs = 2_000,
 }: AppDeps): Express {
   const app = express();
   const origins = new Set(allowedOrigins);
@@ -105,9 +108,10 @@ export function createApp({
     });
 
   app.use(express.json({ limit: jsonBodyLimit }));
-  app.use('/health', createHealthRouter(logger, databaseCheck));
+  app.use('/health', createHealthRouter(logger, databaseCheck, healthCheckTimeoutMs));
   app.use('/recalls', readLimiter, createRecallsRouter(db));
   app.use('/drugs', readLimiter, createDrugsRouter(db));
+  app.use('/sync', readLimiter, createSyncRouter(db));
   app.use(
     '/watchlist',
     createWatchlistRouter(db, { writeRateLimit, writeIpRateLimit, readLimiter, trustProxy }),

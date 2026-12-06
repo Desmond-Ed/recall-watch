@@ -46,7 +46,29 @@ describe('loadConfig', () => {
     expect(config.READ_RATE_LIMIT_WINDOW_MS).toBe(60000);
     expect(config.READ_RATE_LIMIT_MAX).toBe(300);
     expect(config.TRUST_PROXY).toBe(false);
+    expect(config.DB_POOL_MAX).toBe(10);
+    expect(config.DB_STATEMENT_TIMEOUT_MS).toBe(10000);
+    expect(config.HEALTH_CHECK_TIMEOUT_MS).toBe(2000);
     expect(config.SHUTDOWN_TIMEOUT_MS).toBe(10000);
+  });
+
+  it('validates pool and timeout overrides', () => {
+    const config = loadConfig({
+      PORT: '3000',
+      DATABASE_URL,
+      DB_POOL_MAX: '25',
+      DB_STATEMENT_TIMEOUT_MS: '5000',
+      HEALTH_CHECK_TIMEOUT_MS: '1500',
+    });
+    expect(config.DB_POOL_MAX).toBe(25);
+    expect(config.DB_STATEMENT_TIMEOUT_MS).toBe(5000);
+    expect(config.HEALTH_CHECK_TIMEOUT_MS).toBe(1500);
+    expect(() => loadConfig({ PORT: '3000', DATABASE_URL, DB_POOL_MAX: '0' })).toThrow(
+      /DB_POOL_MAX/,
+    );
+    expect(() =>
+      loadConfig({ PORT: '3000', DATABASE_URL, HEALTH_CHECK_TIMEOUT_MS: 'abc' }),
+    ).toThrow(/HEALTH_CHECK_TIMEOUT_MS/);
   });
 
   it('parses valid TRUST_PROXY values and rejects invalid ones', () => {

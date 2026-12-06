@@ -1,3 +1,4 @@
+import { toIsoString } from './present.js';
 import type { Queryable } from './repository.js';
 
 export interface RecallListFilters {
@@ -81,14 +82,17 @@ export const RECALL_LIST_COLUMNS = `
   recalls.updated_at
 `;
 
-const DETAIL_COLUMNS = `${RECALL_LIST_COLUMNS},
+const SNAPSHOT_COLUMNS = `${RECALL_LIST_COLUMNS},
   recalls.product_quantity,
   recalls.code_info,
   recalls.more_code_info,
   recalls.initial_firm_notification,
   recalls.voluntary_mandated,
-  recalls.openfda,
   recalls.created_at
+`;
+
+const DETAIL_COLUMNS = `${SNAPSHOT_COLUMNS},
+  recalls.openfda
 `;
 
 export function escapeLikePattern(value: string): string {
@@ -165,11 +169,30 @@ export async function findRecallByNumber(
   return result.rows[0] ?? null;
 }
 
-export async function listAllRecallDetails(db: Queryable): Promise<RecallDetailRow[]> {
-  const result = await db.query<RecallDetailRow>(
-    `SELECT ${DETAIL_COLUMNS}
+export type SnapshotSourceRow = Omit<RecallDetailRow, 'openfda'>;
+
+export async function listAllSnapshotRows(db: Queryable): Promise<SnapshotSourceRow[]> {
+  const result = await db.query<SnapshotSourceRow>(
+    `SELECT ${SNAPSHOT_COLUMNS}
        FROM recalls
       ORDER BY recalls.report_date DESC NULLS LAST, recalls.recall_number ASC`,
+  );
+  return result.rows;
+}
+
+export async function listRecentRecallsForDrug(
+  db: Queryable,
+  drug: string,
+  limit: number,
+): Promise<RecallListRow[]> {
+  const pattern = drugSearchPattern(drug);
+  const result = await db.query<RecallListRow>(
+    `SELECT ${RECALL_LIST_COLUMNS}
+       FROM recalls
+      WHERE recalls.search_text LIKE $1 ESCAPE '\\'
+      ORDER BY recalls.report_date DESC NULLS LAST, recalls.recall_number ASC
+      LIMIT $2`,
+    [pattern, limit],
   );
   return result.rows;
 }
@@ -178,36 +201,36 @@ export async function getDrugSummary(db: Queryable, drug: string): Promise<DrugS
   const pattern = drugSearchPattern(drug);
   const where = `WHERE recalls.search_text LIKE $1 ESCAPE '\\'`;
 
-  const totals = await db.query<{
-    total: number;
-    earliest_report_date: string | null;
-    latest_report_date: string | null;
-  }>(
-    `SELECT count(*)::int AS total,
-            min(recalls.report_date)::text AS earliest_report_date,
-            max(recalls.report_date)::text AS latest_report_date
-       FROM recalls
-       ${where}`,
-    [pattern],
-  );
-
-  const classifications = await db.query<NamedCountRow>(
-    `SELECT recalls.classification AS value, count(*)::int AS count
-       FROM recalls
-       ${where}
-      GROUP BY recalls.classification
-      ORDER BY count DESC, recalls.classification ASC NULLS LAST`,
-    [pattern],
-  );
-
-  const statuses = await db.query<NamedCountRow>(
-    `SELECT recalls.status AS value, count(*)::int AS count
-       FROM recalls
-       ${where}
-      GROUP BY recalls.status
-      ORDER BY count DESC, recalls.status ASC NULLS LAST`,
-    [pattern],
-  );
+  const [totals, classifications, statuses] = await Promise.all([
+    db.query<{
+      total: number;
+      earliest_report_date: string | null;
+      latest_report_date: string | null;
+    }>(
+      `SELECT count(*)::int AS total,
+              min(recalls.report_date)::text AS earliest_report_date,
+              max(recalls.report_date)::text AS latest_report_date
+         FROM recalls
+         ${where}`,
+      [pattern],
+    ),
+    db.query<NamedCountRow>(
+      `SELECT recalls.classification AS value, count(*)::int AS count
+         FROM recalls
+         ${where}
+        GROUP BY recalls.classification
+        ORDER BY count DESC, recalls.classification ASC NULLS LAST`,
+      [pattern],
+    ),
+    db.query<NamedCountRow>(
+      `SELECT recalls.status AS value, count(*)::int AS count
+         FROM recalls
+         ${where}
+        GROUP BY recalls.status
+        ORDER BY count DESC, recalls.status ASC NULLS LAST`,
+      [pattern],
+    ),
+  ]);
 
   const summary = totals.rows[0];
   return {
@@ -216,5 +239,39 @@ export async function getDrugSummary(db: Queryable, drug: string): Promise<DrugS
     latestReportDate: summary?.latest_report_date ?? null,
     byClassification: classifications.rows,
     byStatus: statuses.rows,
+  };
+}
+
+export type SyncRunStatus = 'running' | 'success' | 'failed';
+
+export interface SyncStatus {
+  lastSuccessfulSyncAt: string | null;
+  lastRunStatus: SyncRunStatus | null;
+  totalRecalls: number;
+}
+
+export async function getSyncStatus(db: Queryable): Promise<SyncStatus> {
+  const [lastSuccess, lastRun, total] = await Promise.all([
+    db.query<{ finished_at: Date | string }>(
+      `SELECT finished_at
+         FROM sync_runs
+        WHERE status = 'success' AND finished_at IS NOT NULL
+        ORDER BY finished_at DESC
+        LIMIT 1`,
+    ),
+    db.query<{ status: SyncRunStatus }>(
+      `SELECT status
+         FROM sync_runs
+        ORDER BY started_at DESC, id DESC
+        LIMIT 1`,
+    ),
+    db.query<{ total: number }>('SELECT count(*)::int AS total FROM recalls'),
+  ]);
+
+  const finishedAt = lastSuccess.rows[0]?.finished_at;
+  return {
+    lastSuccessfulSyncAt: finishedAt ? toIsoString(finishedAt) : null,
+    lastRunStatus: lastRun.rows[0]?.status ?? null,
+    totalRecalls: total.rows[0]?.total ?? 0,
   };
 }

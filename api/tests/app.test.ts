@@ -46,6 +46,20 @@ describe('GET /health', () => {
       time: expect.any(String),
     });
   });
+
+  it('returns 503 degraded when the database check exceeds healthCheckTimeoutMs', async () => {
+    const app = createApp({
+      logger,
+      db,
+      healthCheckTimeoutMs: 30,
+      checkDatabase: () => new Promise(() => {}),
+    });
+
+    const res = await request(app).get('/health');
+
+    expect(res.status).toBe(503);
+    expect(res.body).toMatchObject({ status: 'degraded', database: 'down' });
+  });
 });
 
 describe('unknown routes', () => {
@@ -239,7 +253,7 @@ describe('read rate limit', () => {
     });
 
     expect((await request(app).get('/recalls')).status).toBe(200);
-    expect((await request(app).get('/recalls')).status).toBe(200);
+    expect((await request(app).get('/sync/status')).status).toBe(200);
 
     const limited = await request(app).get('/watchlist').set('X-Client-Id', 'client-123');
     expect(limited.status).toBe(429);

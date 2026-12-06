@@ -1,5 +1,8 @@
 import type pg from 'pg';
+import request from 'supertest';
+import { pino } from 'pino';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createApp } from '../../src/app.js';
 import {
   createPostgresSyncStore,
   SYNC_LOCK_CLASS_ID,
@@ -225,5 +228,58 @@ describe('sync integration', () => {
       ]);
       lockClient.release();
     }
+  });
+});
+
+describe('GET /sync/status', () => {
+  it('returns null timestamps on an empty database, then tracks success and failed runs without leaking errors', async () => {
+    const app = createApp({ logger: pino({ level: 'silent' }), db: pool });
+
+    const empty = await request(app).get('/sync/status');
+    expect(empty.status).toBe(200);
+    expect(empty.body).toEqual({
+      data: {
+        lastSuccessfulSyncAt: null,
+        lastRunStatus: null,
+        totalRecalls: 0,
+      },
+    });
+
+    const store = createPostgresSyncStore(pool);
+    await runSync({
+      client: makeClient([page([cloneFixtureRecord(0), cloneFixtureRecord(1)])]),
+      store,
+      logger: makeLogger(),
+    });
+
+    const afterSuccess = await request(app).get('/sync/status');
+    expect(afterSuccess.status).toBe(200);
+    expect(afterSuccess.body.data).toMatchObject({
+      lastRunStatus: 'success',
+      totalRecalls: 2,
+    });
+    const firstSuccessAt = afterSuccess.body.data.lastSuccessfulSyncAt;
+    expect(typeof firstSuccessAt).toBe('string');
+
+    const failingClient: OpenFdaClient = {
+      async fetchRecallsPage() {
+        throw new Error('sensitive-sync-error');
+      },
+      async fetchNextPage() {
+        throw new Error('unused');
+      },
+    };
+    await expect(runSync({ client: failingClient, store, logger: makeLogger() })).rejects.toThrow();
+
+    const afterFailure = await request(app).get('/sync/status');
+    expect(afterFailure.status).toBe(200);
+    expect(afterFailure.body).toEqual({
+      data: {
+        lastSuccessfulSyncAt: firstSuccessAt,
+        lastRunStatus: 'failed',
+        totalRecalls: 2,
+      },
+    });
+    expect(JSON.stringify(afterFailure.body)).not.toContain('sensitive-sync-error');
   });
 });

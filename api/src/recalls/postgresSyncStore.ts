@@ -23,6 +23,7 @@ export function createPostgresSyncStore(pool: Pool): SyncStore {
         }
         return await work();
       } finally {
+        let unlockFailed = false;
         if (acquired) {
           try {
             await client.query('SELECT pg_advisory_unlock($1::int4, $2::int4)', [
@@ -30,10 +31,11 @@ export function createPostgresSyncStore(pool: Pool): SyncStore {
               SYNC_LOCK_KEY_ID,
             ]);
           } catch {
-            // Releasing the client closes or returns the session if unlock cannot run.
+            // Destroy the session so a potentially locked connection is never returned to the pool.
+            unlockFailed = true;
           }
         }
-        client.release();
+        client.release(unlockFailed);
       }
     },
 

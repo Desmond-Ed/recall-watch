@@ -60,6 +60,9 @@ const envSchema = scriptEnvSchema.extend({
   READ_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1).default(60000),
   READ_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(300),
   TRUST_PROXY: trustProxySchema,
+  DB_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
+  DB_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(1).default(10000),
+  HEALTH_CHECK_TIMEOUT_MS: z.coerce.number().int().min(1).default(2000),
   SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(1).default(10000),
 });
 

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { getValidatedParams, validateParams } from '../middleware/validate.js';
 import { presentRecallListItem } from '../recalls/present.js';
-import { getDrugSummary, listRecalls } from '../recalls/queries.js';
+import { getDrugSummary, listRecentRecallsForDrug } from '../recalls/queries.js';
 import type { Queryable } from '../recalls/repository.js';
 import { drugNameParamsSchema, type DrugNameParams } from '../recalls/schemas.js';
 
@@ -12,8 +12,10 @@ export function createDrugsRouter(db: Queryable): Router {
 
   router.get('/:name/summary', validateParams(drugNameParamsSchema), async (_req, res) => {
     const { name } = getValidatedParams<DrugNameParams>(res);
-    const summary = await getDrugSummary(db, name);
-    const recent = await listRecalls(db, { drug: name, page: 1, pageSize: RECENT_RECALL_LIMIT });
+    const [summary, recentRows] = await Promise.all([
+      getDrugSummary(db, name),
+      listRecentRecallsForDrug(db, name, RECENT_RECALL_LIMIT),
+    ]);
 
     res.json({
       data: {
@@ -29,7 +31,7 @@ export function createDrugsRouter(db: Queryable): Router {
           status: row.value,
           count: row.count,
         })),
-        recentRecalls: recent.rows.map(presentRecallListItem),
+        recentRecalls: recentRows.map(presentRecallListItem),
       },
     });
   });

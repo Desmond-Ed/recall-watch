@@ -17,7 +17,10 @@ try {
 
 const databaseUrl = getRequiredDatabaseUrl(config);
 const logger = createLogger(config);
-const pool = createPool(databaseUrl, logger);
+const pool = createPool(databaseUrl, logger, {
+  max: config.DB_POOL_MAX,
+  statementTimeoutMs: config.DB_STATEMENT_TIMEOUT_MS,
+});
 const app = createApp({
   logger,
   db: pool,
@@ -36,6 +39,7 @@ const app = createApp({
     max: config.READ_RATE_LIMIT_MAX,
   },
   trustProxy: config.TRUST_PROXY,
+  healthCheckTimeoutMs: config.HEALTH_CHECK_TIMEOUT_MS,
 });
 
 const server = app.listen(config.PORT, (error?: Error) => {
