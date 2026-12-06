@@ -16,14 +16,18 @@ export interface RecallListQuery {
   pageSize?: number;
 }
 
+export interface ReadRequestOptions {
+  signal?: AbortSignal;
+}
+
 export interface RecallDataSource {
-  listRecalls(query: RecallListQuery): Promise<RecallPage>;
-  getRecall(recallNumber: string): Promise<RecallDetail>;
-  getDrugSummary(drug: string): Promise<DrugSummary>;
-  getSnapshotInfo?(): Promise<SnapshotInfo | null>;
-  listWatchlist(): Promise<WatchlistItem[]>;
+  listRecalls(query: RecallListQuery, options?: ReadRequestOptions): Promise<RecallPage>;
+  getRecall(recallNumber: string, options?: ReadRequestOptions): Promise<RecallDetail>;
+  getDrugSummary(drug: string, options?: ReadRequestOptions): Promise<DrugSummary>;
+  getSnapshotInfo?(options?: ReadRequestOptions): Promise<SnapshotInfo | null>;
+  listWatchlist(options?: ReadRequestOptions): Promise<WatchlistItem[]>;
   addToWatchlist(drugTerm: string): Promise<WatchlistItem>;
   removeFromWatchlist(drugTerm: string): Promise<void>;
-  getWatchlistAlerts(): Promise<WatchlistAlerts>;
-  markWatchlistSeen(): Promise<void>;
+  getWatchlistAlerts(options?: ReadRequestOptions): Promise<WatchlistAlerts>;
+  markWatchlistSeen(seenThrough?: string): Promise<void>;
 }

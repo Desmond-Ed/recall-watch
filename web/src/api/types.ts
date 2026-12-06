@@ -77,12 +77,23 @@ export interface DrugSummaryResponse {
 
 export type SnapshotRecall = Omit<RecallDetail, 'openfda'>;
 
+export interface SnapshotDetailExtra {
+  productQuantity: string | null;
+  codeInfo: string | null;
+  moreCodeInfo: string | null;
+  initialFirmNotification: string | null;
+  voluntaryMandated: string | null;
+  createdAt: string;
+}
+
 export interface SnapshotMeta {
+  schemaVersion: 2;
   generatedAt: string;
   recordCount: number;
   earliestReportDate: string | null;
   latestReportDate: string | null;
   omittedFields: string[];
+  detailBuckets: string[];
 }
 
 export type SnapshotInfo = Pick<
@@ -124,8 +135,13 @@ export interface UpdatedRecallAlert {
 }
 
 export interface WatchlistAlerts {
+  checkedAt?: string;
   newRecalls: NewRecallAlert[];
   updatedRecalls: UpdatedRecallAlert[];
+  truncated?: {
+    newRecalls: boolean;
+    updatedRecalls: boolean;
+  };
 }
 
 export interface WatchlistListResponse {
