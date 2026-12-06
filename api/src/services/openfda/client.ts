@@ -1,4 +1,5 @@
 import type { Logger } from 'pino';
+import { isValidFdaDate } from '../../lib/dates.js';
 import { openFdaResponseSchema } from './types.js';
 
 export const DEFAULT_OPENFDA_BASE_URL = 'https://api.fda.gov/drug/enforcement.json';
@@ -11,7 +12,6 @@ export const MAX_RETRY_AFTER_MS = 30000;
 const DEFAULT_SORT = 'report_date:desc';
 const BASE_RETRY_DELAY_MS = 500;
 const SORT_PATTERN = /^[a-z_]+:(asc|desc)$/;
-const FDA_DATE_PATTERN = /^\d{8}$/;
 
 export type FetchFn = typeof fetch;
 export type SleepFn = (milliseconds: number) => Promise<void>;
@@ -94,19 +94,6 @@ export function buildProductDescriptionSearch(term: string): string {
   }
   const escaped = trimmed.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
   return `product_description:"${escaped}"`;
-}
-
-function isValidFdaDate(value: string): boolean {
-  if (!FDA_DATE_PATTERN.test(value)) {
-    return false;
-  }
-  const year = Number(value.slice(0, 4));
-  const month = Number(value.slice(4, 6));
-  const day = Number(value.slice(6, 8));
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return (
-    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
-  );
 }
 
 function buildSearchExpression(options: FetchRecallsPageOptions): string | null {

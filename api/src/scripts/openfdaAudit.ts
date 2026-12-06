@@ -1,53 +1,34 @@
 import { loadScriptConfig } from '../config.js';
 import { loadRepoEnv } from '../env.js';
 import { sanitizeErrorMessage } from '../errors.js';
+import { collectSecrets } from '../lib/secrets.js';
 import { auditNameFields } from '../recalls/quality.js';
-import { createOpenFdaClient, type FetchFn } from '../services/openfda/client.js';
+import { createOpenFdaClient } from '../services/openfda/client.js';
 import { openFdaRecallSchema } from '../services/openfda/types.js';
 
 loadRepoEnv();
 
 const config = loadScriptConfig();
-
-interface CapturedResponse {
-  status: number;
-  body: string;
-}
-
-const captured: CapturedResponse[] = [];
-
-const fetchFn: FetchFn = async (input, init) => {
-  const response = await fetch(input, init);
-  const body = await response.text();
-  captured.push({ status: response.status, body });
-  return new Response(body, { status: response.status, headers: response.headers });
-};
-
-const client = createOpenFdaClient({ apiKey: config.OPENFDA_API_KEY, fetchFn });
+const client = createOpenFdaClient({ apiKey: config.OPENFDA_API_KEY });
 
 const rawRecords: unknown[] = [];
 let pages = 0;
 
-function extractResults(body: string): unknown[] {
-  const json = JSON.parse(body) as { results?: unknown };
-  return Array.isArray(json.results) ? json.results : [];
-}
-
 try {
   let page = await client.fetchRecallsPage({ limit: 1000 });
   pages += 1;
-  rawRecords.push(...extractResults(captured[captured.length - 1]!.body));
+  rawRecords.push(...page.results);
 
   while (page.nextUrl) {
     const nextUrl: string = page.nextUrl;
     page = await client.fetchNextPage(nextUrl);
     pages += 1;
-    rawRecords.push(...extractResults(captured[captured.length - 1]!.body));
+    rawRecords.push(...page.results);
   }
 } catch (error) {
   console.error(
     'audit stopped early:',
-    sanitizeErrorMessage(error, [config.OPENFDA_API_KEY ?? '']),
+    sanitizeErrorMessage(error, collectSecrets({ openFdaApiKey: config.OPENFDA_API_KEY })),
   );
 }
 

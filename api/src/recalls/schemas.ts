@@ -1,24 +1,6 @@
 import { z } from 'zod';
-
-const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
-
-function isRealCalendarDate(value: string): boolean {
-  const match = ISO_DATE_PATTERN.exec(value);
-  if (!match) {
-    return false;
-  }
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return (
-    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
-  );
-}
-
-function blankToUndefined(value: unknown): unknown {
-  return typeof value === 'string' && value.trim() === '' ? undefined : value;
-}
+import { isValidIsoDate } from '../lib/dates.js';
+import { blankToUndefined } from '../lib/zodHelpers.js';
 
 function optionalText(maxLength: number) {
   return z.preprocess(blankToUndefined, z.string().trim().min(1).max(maxLength).optional());
@@ -34,7 +16,7 @@ function optionalInteger(min: number, max: number, fallback: number) {
 export const isoDateSchema = z
   .string()
   .trim()
-  .refine(isRealCalendarDate, 'must be a real calendar date in YYYY-MM-DD format');
+  .refine(isValidIsoDate, 'must be a real calendar date in YYYY-MM-DD format');
 
 export const recallListQuerySchema = z.object({
   drug: optionalText(200),

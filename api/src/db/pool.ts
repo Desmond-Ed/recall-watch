@@ -3,6 +3,13 @@ import type { Logger } from 'pino';
 
 export type PoolLogger = Pick<Logger, 'error'>;
 
+export function isPool(db: pg.Pool | pg.PoolClient): db is pg.Pool {
+  return (
+    typeof (db as Partial<pg.Pool>).connect === 'function' &&
+    typeof (db as { release?: unknown }).release !== 'function'
+  );
+}
+
 let sharedPool: pg.Pool | null = null;
 
 export function createPool(databaseUrl: string, logger?: PoolLogger): pg.Pool {
@@ -15,13 +22,6 @@ export function createPool(databaseUrl: string, logger?: PoolLogger): pg.Pool {
   });
   sharedPool = pool;
   return pool;
-}
-
-export function getPool(): pg.Pool {
-  if (!sharedPool) {
-    throw new Error('The database pool has not been created yet');
-  }
-  return sharedPool;
 }
 
 export async function closePool(): Promise<void> {
