@@ -1,0 +1,9 @@
+# Normalise line endings so a Windows clone matches CI and Prettier.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
