@@ -503,3 +503,21 @@ Entries use this format:
 - **Reason:** Unmounting the search view wiped active filter inputs and triggered duplicate watch list fetches on every return, hash routing enables browser Back/Forward without adding a router dependency, and including `drugTerm` in alert keys prevents React key collisions when multiple watched terms match the same recall.
 - **Alternatives:** Add `react-router-dom`; unmount the search pane and copy state into external storage.
 - **Tests:** `web/tests/WatchlistPanel.test.tsx` and `web/tests/App.test.tsx`.
+
+- **Date:** 2026-12-06
+- **Decision:** Sync `docs/openapi.yaml` with all Phase A through Phase C API changes and add contract verification tests in `api/tests/contract.test.ts` using `yaml` 2.9.1.
+- **Reason:** The spec still referenced Phase 5 and omitted `GET /sync/status`, `400` on `/recalls/{recallNumber}`, `maximum: 100000` on `PageQuery`, `429` responses on read routes, `checkedAt` and `truncated` on `WatchlistAlerts`, and `seenThrough` on `MarkSeenRequest`. Parsing the YAML directly in `contract.test.ts` verifies that live Express responses and status codes stay aligned with `docs/openapi.yaml` without needing a database or external server.
+- **Alternatives:** Maintain the OpenAPI file by hand without automated response assertions; generate types from OpenAPI and replace existing Zod schemas.
+- **Tests:** `npm run openapi:lint` and `api/tests/contract.test.ts`.
+
+- **Date:** 2026-12-06
+- **Decision:** Add `api/src/recalls/verifySnapshot.ts` and `npm run snapshot:verify` to validate the v2 snapshot directory (`meta.json` `schemaVersion === 2`, positive `recordCount`, matching `recalls-index.json` array length, and complete `details/<bucket>.json` entries) before deploying Pages.
+- **Reason:** If an upstream sync or export produces an empty or partial snapshot, deploying it would break the live demo. Checking the generated files in `refresh.yml` catches missing buckets or count mismatches before `upload-pages-artifact`.
+- **Alternatives:** Check only that `meta.json` exists; verify only file sizes.
+- **Tests:** `api/tests/recalls/verifySnapshot.test.ts` and `npm run snapshot:verify` run against the local 18,201-record v2 snapshot on 2026-12-06.
+
+- **Date:** 2026-12-06
+- **Decision:** Add `"engines": { "node": ">=22.12.0" }` and `@vitest/coverage-v8` 5.1.2 (`test:coverage`) to both `api/` and `web/`, add `npm run build:demo` to `.github/workflows/ci.yml`, split `.github/workflows/refresh.yml` into `build` (`contents: read`) and `deploy` (`pages: write`, `id-token: write`) jobs, and pin all GitHub Actions in both workflows to full 40-character commit SHAs.
+- **Reason:** Checking `build:demo` in CI prevents demo-only regressions from waiting until Monday's refresh run. Splitting `refresh.yml` isolates Pages write and OIDC token permissions to the `deploy` job only (`actions/configure-pages` calls the GitHub Pages API so it stays in `deploy`, while `actions/upload-pages-artifact` runs in `build` with `contents: read`). Commit SHAs were resolved from tag refs via `gh api` on 2026-12-06 (`actions/checkout` v7.0.1 `3d3c42e5aac5ba805825da76410c181273ba90b1`, `actions/setup-node` v7.2.0 `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce`, `actions/configure-pages` v6.0.0 `45bfe0192ca1faeb007ade9deae92b16b8254a0d`, `actions/upload-pages-artifact` v5.0.0 `fc324d3547104276b827a68afc52ff2a11cc49c9`, `actions/deploy-pages` v5.0.1 `368f82528645a54fb793d4d04e342629a3f51346`). `npm audit` reported 0 vulnerabilities in both `api` and `web` on 2026-12-06 after adding the new devDependencies.
+- **Alternatives:** Keep mutable major tags (`@v7`, `@v6`, `@v5`); grant `pages: write` to the `build` job; skip `build:demo` in CI.
+- **Measurement commands:** `npm run test:coverage` in `api` (66.96% statements across unit tests) and `web` (86.23% statements), and `npm audit --json` in both packages on 2026-12-06.
