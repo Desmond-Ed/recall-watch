@@ -429,3 +429,21 @@ Entries use this format:
 - **Reason:** GitHub warns that the `v4` actions target Node 20, which is being retired on runners. The current release tags were checked with `gh api repos/actions/<name>/releases/latest`: checkout `v7.0.1` and setup-node `v7.2.0`. The v7 release notes list fork pull request handling and ESM changes for checkout, and cache input outputs and ESM changes for setup-node. This repository uses plain `pull_request` and `workflow_dispatch` with `cache: npm`, so those changes do not affect it. A CI run after the bump passed both jobs, and a manual `refresh-demo` run passed every step including the Pages deploy. The live `meta.json` returned `generatedAt` 2026-12-06T08:44:39.165Z, `recordCount` 18201 and `latestReportDate` 2026-11-25, and the page returned HTTP 200.
 - **Alternatives:** Stay on `v4` and keep the warning; bump only `setup-node`; pin to a full commit SHA.
 - **Measurement command:** `gh run watch` on the `ci` run and the manual `refresh-demo` run on 2026-12-06, then `Invoke-RestMethod https://desmond-ed.github.io/recall-watch/snapshot/meta.json`.
+
+- **Date:** 2026-12-06
+- **Decision:** Layer IP-based write rate limiting (`WRITE_IP_RATE_LIMIT_*`, default 120 per 60000 ms) before the per-client-id write limiter, add IP-based read rate limiting (`READ_RATE_LIMIT_*`, default 300 per 60000 ms) on `/recalls`, `/drugs`, and `/watchlist` reads while keeping `/health` unthrottled, and configure Express `trust proxy` via `TRUST_PROXY` (default `false`).
+- **Reason:** Because `X-Client-Id` is client-supplied and unauthenticated, rotating random values bypassed the per-client-id write limiter and could grow the rate limiter store and `watchlist` table without bound. Unthrottled reads also left the database exposed to repeated search or alert queries. Keeping `/health` exempt ensures probes are never blocked.
+- **Alternatives:** Rate limit by `X-Client-Id` only; rate limit `/health` too; hardcode `trust proxy` to `true`.
+- **Tests:** `tests/config.test.ts` and `tests/app.test.ts` verify defaults, `TRUST_PROXY` parsing, rotating `X-Client-Id` throttling, and read route throttling.
+
+- **Date:** 2026-12-06
+- **Decision:** Wrap `addWatch` in a PostgreSQL transaction guarded by `pg_advisory_xact_lock(hashtext($1))` on `client_id` when running against a `Pool`.
+- **Reason:** Separate check-then-insert queries allowed concurrent `POST /watchlist` requests for the same client id to all see fewer than 50 rows and exceed the 50-item cap. A transaction-scoped advisory lock serializes writes per `client_id` without blocking other clients.
+- **Alternatives:** Use a database trigger; catch unique or count violations without a lock; keep non-transactional queries.
+- **Tests:** `tests/integration/watchlist.test.ts` fires 10 concurrent `POST /watchlist` requests from 49 existing rows and confirms only 1 succeeds (`201`) and 9 return `409 WATCHLIST_LIMIT_REACHED`.
+
+- **Date:** 2026-12-06
+- **Decision:** Centralize secret extraction in `api/src/lib/secrets.ts` (including decoded URL passwords sorted longest-first), traverse `error.cause` and null-prototype/URL/circular values safely in `logger.ts`, strip query strings from `pinoHttp` request `path` logs, and disable HTTP redirects (`redirect: 'error'`) plus check exact path matching in `openfda/client.ts`.
+- **Reason:** Percent-encoded database passwords could leak in their decoded form, `error.cause` was missed by `Object.entries`, query strings logged user drug search terms, and following unexpected openFDA redirects could send `OPENFDA_API_KEY` to another host or endpoint.
+- **Alternatives:** Redact only encoded connection strings; trust `Link` headers anywhere on `api.fda.gov`; log full `req.url`.
+- **Tests:** `tests/logger.test.ts`, `tests/app.test.ts`, and `tests/openfda/client.test.ts` cover decoded password and `error.cause` redaction, circular references, stripped query strings in request logs, and redirect/path rejection.
