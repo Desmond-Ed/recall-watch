@@ -63,12 +63,13 @@ Measured values, with the command and date, before using a number:
   86.23% statements, 86% lines).
 - `npm audit` on 2026-12-06: 0 vulnerabilities in `api` (301 packages) and 0
   vulnerabilities in `web` (202 packages).
-- Lighthouse 13.7.0 on 2026-12-06 against the deployed v1 GitHub Pages demo:
-  performance 75, accessibility 100, best practices 96, SEO 90.
-- Lighthouse 13.7.0 on 2026-12-06 against local `vite preview` (`http://127.0.0.1:4173/`,
-  v2 split snapshot): performance 98, accessibility 100, best practices 100,
-  SEO 91. Local preview scores reflect localhost serving without remote network
-  latency.
+- Lighthouse 13.7.0 on 2026-12-06 against the deployed v2 GitHub Pages demo
+  (`https://desmond-ed.github.io/recall-watch/`): performance 98, accessibility
+  100, best practices 100, SEO 100 (up from performance 75, accessibility 100,
+  best practices 96, SEO 90 on the earlier single-file v1 demo).
+- Remote GitHub Actions on 2026-12-06: `ci` run `47650494818` passed (`web`
+  28s, `api` 48s) and `refresh-demo` run `47650600564` passed (`build` 1m6s,
+  `deploy` 9s) and deployed the v2 split snapshot to GitHub Pages.
 - openFDA terms and limits were read on 2026-12-06 from
   https://open.fda.gov/terms/ and https://open.fda.gov/apis/authentication/.
 

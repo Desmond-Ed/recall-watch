@@ -289,10 +289,9 @@ history.
 
 The public demo is live at https://desmond-ed.github.io/recall-watch/. It uses
 the same sync pipeline, then exports the database to static JSON so it can be
-hosted on GitHub Pages for free. The live GitHub Pages site currently serves the
-snapshot deployed on 2026-12-06 (`18,201` records, latest report date
-`2026-11-25`) until the updated v2 snapshot changes are pushed and
-`.github/workflows/refresh.yml` runs.
+hosted on GitHub Pages for free. The live GitHub Pages site serves the v2 split
+snapshot deployed on 2026-12-06 (`schemaVersion: 2`, `18,201` records, latest
+report date `2026-11-25`, 15 year-bucketed detail files).
 
 From the `api` directory, after the database is populated:
 
@@ -363,19 +362,19 @@ On 2026-12-06, the local test suites reported:
 - `web` coverage (`npm run test:coverage`): 86.23% statements, 86% lines
 - `npm audit`: 0 vulnerabilities in `api` (301 packages) and 0 vulnerabilities in `web` (202 packages)
 
-Lighthouse 13.7.0 was run on the deployed v1 demo on 2026-12-06 with the command
-below. Scores: performance 75, accessibility 100, best practices 96, SEO 90.
+Lighthouse 13.7.0 was run on the deployed v2 GitHub Pages demo on 2026-12-06
+with the command below. Scores: performance 98, accessibility 100, best
+practices 100, SEO 100 (up from performance 75, accessibility 100, best
+practices 96, SEO 90 on the earlier single-file v1 demo).
 
 ```bash
 npx lighthouse https://desmond-ed.github.io/recall-watch/ \
-  --only-categories=performance,accessibility,best-practices,seo
+  --only-categories=performance,accessibility,best-practices,seo \
+  --chrome-flags="--headless=new --no-sandbox"
 ```
 
-After splitting the snapshot into `recalls-index.json` and lazy detail buckets,
-Lighthouse 13.7.0 was run locally against `vite preview` (`http://127.0.0.1:4173/`)
-on 2026-12-06. Local preview scores: performance 98, accessibility 100, best
-practices 100, SEO 91. Local preview scores reflect localhost serving without
-network latency and are not a claim about remote hosting or other hardware.
+These are single measured runs on 2026-12-06 and are not a claim about other
+hardware or networks.
 
 ## Limitations
 
