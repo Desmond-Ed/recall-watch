@@ -447,3 +447,21 @@ Entries use this format:
 - **Reason:** Percent-encoded database passwords could leak in their decoded form, `error.cause` was missed by `Object.entries`, query strings logged user drug search terms, and following unexpected openFDA redirects could send `OPENFDA_API_KEY` to another host or endpoint.
 - **Alternatives:** Redact only encoded connection strings; trust `Link` headers anywhere on `api.fda.gov`; log full `req.url`.
 - **Tests:** `tests/logger.test.ts`, `tests/app.test.ts`, and `tests/openfda/client.test.ts` cover decoded password and `error.cause` redaction, circular references, stripped query strings in request logs, and redirect/path rejection.
+
+- **Date:** 2026-12-06
+- **Decision:** Extract shared calendar-date helpers into `api/src/lib/dates.ts` and `blankToUndefined` into `api/src/lib/zodHelpers.ts`, move `isPool` (checking `connect` and absence of `release`) to `api/src/db/pool.ts`, remove unused `getPool()`, and read `page.results` directly in `api/src/scripts/openfdaAudit.ts`.
+- **Reason:** Date parsing and `blankToUndefined` were duplicated across multiple modules, `openfdaAudit.ts` buffered raw HTTP strings unnecessarily, and checking only `connect` misclassified `pg.PoolClient` as `pg.Pool` because `PoolClient` inherits `Client.prototype.connect`.
+- **Alternatives:** Keep separate copies per module; use `instanceof pg.Pool` only (which breaks with duck-typed test mocks).
+- **Tests:** `tests/recalls/map.test.ts`, `tests/services/sync.test.ts`, and `tests/integration/sync.test.ts` pass against the shared helpers and `isPool` guard.
+
+- **Date:** 2026-12-06
+- **Decision:** Guard `runSync` with PostgreSQL's 2-argument advisory lock `pg_try_advisory_lock(1001, 1)` and `pg_advisory_unlock(1001, 1)`, sort chunks and use `ORDER BY recall_number ASC FOR UPDATE` in `fetchExistingRecallStates`, wrap `upsertRecalls` in a transaction when given a `Pool`, skip no-op `ON CONFLICT` updates using `IS DISTINCT FROM` across mutable columns, and wire `SIGINT`/`SIGTERM` via `AbortController` in `api/src/cli/sync.ts`.
+- **Reason:** Using the 2-argument `(int4, int4)` advisory lock overload keeps sync locks in a completely separate keyspace from the 1-argument `hashtext(client_id)` lock used by `addWatch`. Locking rows with `FOR UPDATE` prevents duplicate `recall_changes` rows, the `IS DISTINCT FROM` guard stops full syncs from rewriting unchanged rows and falsely bumping `updated_at`, and `AbortController` lets interrupted CLI runs record `status = 'failed'` in `sync_runs`.
+- **Alternatives:** Use a 1-argument advisory lock; rewrite every row on every sync; leave CLI interruptions unrecorded.
+- **Tests:** `tests/services/sync.test.ts`, `tests/integration/repository.test.ts`, and `tests/integration/sync.test.ts` cover unchanged re-syncs returning 0, mid-page rollback, `AbortSignal` failure recording, and advisory lock contention.
+
+- **Date:** 2026-12-06
+- **Decision:** Make non-key fields `.nullish()` in `openFdaRecallSchema`, log rejected records at `warn` level with issue paths, trim text in `toNullableText`, collapse internal whitespace in `drugSearchPattern` and `normalizeDrugTerm`, and add `checkedAt`, `truncated`, and optional `seenThrough` cursor support to `/watchlist/alerts` and `/watchlist/alerts/seen`.
+- **Reason:** Strict required strings on secondary address fields risked dropping valid future recalls without visible default logs, whitespace mismatch broke multi-space drug searches, and marking seen with unconditional `now()` could skip alerts synced while the user was viewing the page.
+- **Alternatives:** Keep secondary openFDA fields required; ignore truncation past 100 alerts; rely on `now()` for mark-seen.
+- **Tests:** `tests/openfda/schema.test.ts`, `tests/recalls/map.test.ts`, `tests/recalls/queries.test.ts`, `tests/services/sync.test.ts`, and `tests/integration/watchlist.test.ts`.
