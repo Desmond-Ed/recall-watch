@@ -1,3 +1,4 @@
+import type { Pool } from 'pg';
 import { AppError } from '../errors.js';
 import { drugSearchPattern, RECALL_LIST_COLUMNS, type RecallListRow } from '../recalls/queries.js';
 import type { Queryable } from '../recalls/repository.js';
@@ -45,18 +46,23 @@ async function findWatch(
   return result.rows[0] ?? null;
 }
 
-export async function addWatch(
-  db: Queryable,
+function isPool(db: Queryable): db is Pool {
+  return typeof (db as Partial<Pool>).connect === 'function';
+}
+
+async function addWatchLocked(
+  client: Queryable,
   clientId: string,
-  term: string,
+  drugTerm: string,
 ): Promise<AddWatchResult> {
-  const drugTerm = normalizeDrugTerm(term);
-  const existing = await findWatch(db, clientId, drugTerm);
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [clientId]);
+
+  const existing = await findWatch(client, clientId, drugTerm);
   if (existing) {
     return { row: existing, created: false };
   }
 
-  const count = await db.query<{ count: number }>(
+  const count = await client.query<{ count: number }>(
     'SELECT count(*)::int AS count FROM watchlist WHERE client_id = $1',
     [clientId],
   );
@@ -68,7 +74,7 @@ export async function addWatch(
     );
   }
 
-  const inserted = await db.query<WatchlistRow>(
+  const inserted = await client.query<WatchlistRow>(
     `INSERT INTO watchlist (client_id, drug_term)
      VALUES ($1, $2)
      ON CONFLICT (client_id, drug_term) DO NOTHING
@@ -80,11 +86,39 @@ export async function addWatch(
     return { row: insertedRow, created: true };
   }
 
-  const raced = await findWatch(db, clientId, drugTerm);
+  const raced = await findWatch(client, clientId, drugTerm);
   if (!raced) {
     throw new Error('Could not add the watch term');
   }
   return { row: raced, created: false };
+}
+
+export async function addWatch(
+  db: Queryable,
+  clientId: string,
+  term: string,
+): Promise<AddWatchResult> {
+  const drugTerm = normalizeDrugTerm(term);
+  if (!isPool(db)) {
+    return addWatchLocked(db, clientId, drugTerm);
+  }
+
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await addWatchLocked(client, clientId, drugTerm);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    try {
+      await client.query('ROLLBACK');
+    } catch {
+      // Preserve the original failure when rollback cannot run.
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 export async function removeWatch(db: Queryable, clientId: string, term: string): Promise<boolean> {

@@ -143,6 +143,38 @@ describe('watch list items', () => {
     expect(existing.status).toBe(200);
   });
 
+  it('enforces the 50-item cap atomically under concurrent requests', async () => {
+    await pool.query(
+      `INSERT INTO watchlist (client_id, drug_term)
+       SELECT $1, 'term-' || value FROM generate_series(1, $2) AS value`,
+      [CLIENT_A, MAX_WATCHLIST_ITEMS - 1],
+    );
+
+    const responses = await Promise.all(
+      Array.from({ length: 10 }, (_, index) =>
+        request(app)
+          .post('/watchlist')
+          .set('X-Client-Id', CLIENT_A)
+          .send({ drugTerm: `race-term-${index}` }),
+      ),
+    );
+
+    const created = responses.filter((res) => res.status === 201);
+    const rejected = responses.filter((res) => res.status === 409);
+
+    expect(created).toHaveLength(1);
+    expect(rejected).toHaveLength(9);
+    for (const res of rejected) {
+      expect(res.body.error.code).toBe('WATCHLIST_LIMIT_REACHED');
+    }
+
+    const countResult = await pool.query<{ count: number }>(
+      'SELECT count(*)::int AS count FROM watchlist WHERE client_id = $1',
+      [CLIENT_A],
+    );
+    expect(countResult.rows[0]?.count).toBe(MAX_WATCHLIST_ITEMS);
+  });
+
   it('validates the request body and JSON', async () => {
     const empty = await request(app).post('/watchlist').set('X-Client-Id', CLIENT_A).send({});
 
