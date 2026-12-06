@@ -9,6 +9,15 @@
   --accent-text: #ffffff;
   --error-bg: #fdecec;
   --error-border: #d14343;
+  --class1-border: #b42318;
+  --class1-text: #912018;
+  --class1-bg: #fef3f2;
+  --class2-border: #b54708;
+  --class2-text: #93370d;
+  --class2-bg: #fffaeb;
+  --class3-border: #175cd3;
+  --class3-text: #1849a9;
+  --class3-bg: #eff8ff;
   font-family:
     system-ui,
     -apple-system,
@@ -20,6 +29,15 @@
 
 * {
   box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 body {
@@ -50,6 +68,12 @@ body {
 
 .app-main {
   flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.search-pane {
   display: flex;
   flex-direction: column;
   gap: 1rem;
@@ -117,6 +141,14 @@ button:disabled {
   border-color: var(--accent);
   color: var(--accent-text);
   padding: 0.5rem 1rem;
+}
+
+.search-actions,
+.view-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
 }
 
 .summary-link {
@@ -193,6 +225,25 @@ button:disabled {
 .badge-muted {
   border-color: var(--border);
   color: var(--muted);
+}
+
+.badge-class-1 {
+  border-color: var(--class1-border);
+  color: var(--class1-text);
+  background: var(--class1-bg);
+  font-weight: 600;
+}
+
+.badge-class-2 {
+  border-color: var(--class2-border);
+  color: var(--class2-text);
+  background: var(--class2-bg);
+}
+
+.badge-class-3 {
+  border-color: var(--class3-border);
+  color: var(--class3-text);
+  background: var(--class3-bg);
 }
 
 .recall-names {
@@ -379,6 +430,12 @@ td {
   margin: 0;
 }
 
+.watchlist-truncated {
+  color: var(--muted);
+  font-size: 0.9rem;
+  margin: 0;
+}
+
 .app-footer {
   color: var(--muted);
   font-size: 0.85rem;
@@ -405,5 +462,14 @@ a {
     --accent-text: #10201a;
     --error-bg: #3a1f1f;
     --error-border: #d14343;
+    --class1-border: #f97066;
+    --class1-text: #fda29b;
+    --class1-bg: #3b1816;
+    --class2-border: #fdb022;
+    --class2-text: #fec84b;
+    --class2-bg: #33240d;
+    --class3-border: #84caff;
+    --class3-text: #b2ddff;
+    --class3-bg: #15283d;
   }
 }

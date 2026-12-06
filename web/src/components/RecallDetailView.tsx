@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { RecallDataSource } from '../api/RecallDataSource';
 import type { RecallDetail } from '../api/types';
 import { displayValue, formatDate, joinNames } from '../lib/format';
@@ -6,21 +6,37 @@ import { displayValue, formatDate, joinNames } from '../lib/format';
 export interface RecallDetailViewProps {
   dataSource: RecallDataSource;
   recallNumber: string;
+  backLabel?: string;
   onBack: () => void;
 }
 
-export function RecallDetailView({ dataSource, recallNumber, onBack }: RecallDetailViewProps) {
+function isAbortError(cause: unknown): boolean {
+  return cause instanceof Error && cause.name === 'AbortError';
+}
+
+export function RecallDetailView({
+  dataSource,
+  recallNumber,
+  backLabel = 'Back to search',
+  onBack,
+}: RecallDetailViewProps) {
   const [detail, setDetail] = useState<RecallDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
+    headingRef.current?.focus();
+  }, [recallNumber]);
+
+  useEffect(() => {
+    const controller = new AbortController();
     let cancelled = false;
     setLoading(true);
     setError(null);
     dataSource
-      .getRecall(recallNumber)
+      .getRecall(recallNumber, { signal: controller.signal })
       .then((next) => {
         if (cancelled) {
           return;
@@ -29,7 +45,7 @@ export function RecallDetailView({ dataSource, recallNumber, onBack }: RecallDet
         setLoading(false);
       })
       .catch((cause: unknown) => {
-        if (cancelled) {
+        if (cancelled || isAbortError(cause)) {
           return;
         }
         setError(cause instanceof Error ? cause.message : 'Something went wrong.');
@@ -37,15 +53,18 @@ export function RecallDetailView({ dataSource, recallNumber, onBack }: RecallDet
       });
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [dataSource, recallNumber, attempt]);
 
   return (
     <section aria-label="Recall detail" className="detail-view">
       <button type="button" onClick={onBack}>
-        Back to search
+        {backLabel}
       </button>
-      <h2>Recall {recallNumber}</h2>
+      <h2 ref={headingRef} tabIndex={-1}>
+        Recall {recallNumber}
+      </h2>
       {loading && (
         <p className="hint" role="status">
           Loading recall...

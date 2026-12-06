@@ -1,12 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RecallDataSource } from '../api/RecallDataSource';
-import type {
-  NewRecallAlert,
-  RecallChangeField,
-  UpdatedRecallAlert,
-  WatchlistAlerts,
-  WatchlistItem,
-} from '../api/types';
+import type { RecallChangeField, WatchlistAlerts, WatchlistItem } from '../api/types';
 import { displayValue, formatDate } from '../lib/format';
 
 const FIELD_LABELS: Record<RecallChangeField, string> = {
@@ -18,39 +12,65 @@ const FIELD_LABELS: Record<RecallChangeField, string> = {
 export interface WatchlistPanelProps {
   dataSource: RecallDataSource;
   onOpenRecall: (recallNumber: string) => void;
+  isDemo?: boolean;
+  refreshSignal?: number;
 }
 
-function alertReason(alert: NewRecallAlert | UpdatedRecallAlert): string {
-  return alert.drugTerm;
+function isAbortError(cause: unknown): boolean {
+  return cause instanceof Error && cause.name === 'AbortError';
 }
 
-export function WatchlistPanel({ dataSource, onOpenRecall }: WatchlistPanelProps) {
+export function WatchlistPanel({
+  dataSource,
+  onOpenRecall,
+  isDemo = false,
+  refreshSignal = 0,
+}: WatchlistPanelProps) {
   const [items, setItems] = useState<WatchlistItem[]>([]);
   const [alerts, setAlerts] = useState<WatchlistAlerts>({ newRecalls: [], updatedRecalls: [] });
   const [term, setTerm] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-
-  const refresh = useCallback(async () => {
-    setError(null);
-    const [nextItems, nextAlerts] = await Promise.all([
-      dataSource.listWatchlist(),
-      dataSource.getWatchlistAlerts(),
-    ]);
-    setItems(nextItems);
-    setAlerts(nextAlerts);
-  }, [dataSource]);
+  const [attempt, setAttempt] = useState(0);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const refresh = useCallback(
+    async (signal?: AbortSignal) => {
+      const [nextItems, nextAlerts] = await Promise.all([
+        dataSource.listWatchlist({ signal }),
+        dataSource.getWatchlistAlerts({ signal }),
+      ]);
+      if (!mountedRef.current || signal?.aborted) {
+        return;
+      }
+      setLoadError(null);
+      setItems(nextItems);
+      setAlerts(nextAlerts);
+    },
+    [dataSource],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
     let cancelled = false;
     setLoading(true);
-    refresh()
+    setLoadError(null);
+    refresh(controller.signal)
       .catch((cause: unknown) => {
-        if (!cancelled) {
-          setError(cause instanceof Error ? cause.message : 'Could not load the watch list.');
+        if (cancelled || isAbortError(cause)) {
+          return;
         }
+        setLoadError(cause instanceof Error ? cause.message : 'Could not load the watch list.');
       })
       .finally(() => {
         if (!cancelled) {
@@ -59,19 +79,25 @@ export function WatchlistPanel({ dataSource, onOpenRecall }: WatchlistPanelProps
       });
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [refresh]);
+  }, [refresh, attempt, refreshSignal]);
 
   async function runAction(action: () => Promise<void>) {
     setBusy(true);
-    setError(null);
+    setActionError(null);
     setNotice(null);
     try {
       await action();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Something went wrong.');
+      if (!mountedRef.current) {
+        return;
+      }
+      setActionError(cause instanceof Error ? cause.message : 'Something went wrong.');
     } finally {
-      setBusy(false);
+      if (mountedRef.current) {
+        setBusy(false);
+      }
     }
   }
 
@@ -83,6 +109,9 @@ export function WatchlistPanel({ dataSource, onOpenRecall }: WatchlistPanelProps
     }
     await runAction(async () => {
       await dataSource.addToWatchlist(drugTerm);
+      if (!mountedRef.current) {
+        return;
+      }
       setTerm('');
       setNotice(`Now watching ${drugTerm}.`);
       await refresh();
@@ -92,6 +121,9 @@ export function WatchlistPanel({ dataSource, onOpenRecall }: WatchlistPanelProps
   async function handleRemove(drugTerm: string) {
     await runAction(async () => {
       await dataSource.removeFromWatchlist(drugTerm);
+      if (!mountedRef.current) {
+        return;
+      }
       setNotice(`Stopped watching ${drugTerm}.`);
       await refresh();
     });
@@ -99,20 +131,25 @@ export function WatchlistPanel({ dataSource, onOpenRecall }: WatchlistPanelProps
 
   async function handleMarkSeen() {
     await runAction(async () => {
-      await dataSource.markWatchlistSeen();
+      await dataSource.markWatchlistSeen(alerts.checkedAt);
+      if (!mountedRef.current) {
+        return;
+      }
       setNotice('Alerts marked as seen.');
       await refresh();
     });
   }
 
   const alertCount = alerts.newRecalls.length + alerts.updatedRecalls.length;
+  const isTruncated = Boolean(alerts.truncated?.newRecalls || alerts.truncated?.updatedRecalls);
 
   return (
     <section aria-label="Watch list" className="watchlist">
       <h2>Watch list</h2>
       <p className="hint">
-        Recalls for drugs you follow. The watch list is stored against an anonymous browser id, not
-        an account.
+        {isDemo
+          ? 'Recalls for drugs you follow. In static snapshot mode, your watch list is saved in browser localStorage and alerts are empty.'
+          : 'Recalls for drugs you follow. The watch list is stored against an anonymous browser id, not an account.'}
       </p>
 
       <form className="watchlist-form" onSubmit={handleAdd}>
@@ -125,6 +162,7 @@ export function WatchlistPanel({ dataSource, onOpenRecall }: WatchlistPanelProps
             value={term}
             onChange={(event) => setTerm(event.target.value)}
             placeholder="e.g. semaglutide"
+            maxLength={200}
           />
           <button type="submit" disabled={busy || !term.trim()}>
             Add to watch list
@@ -144,13 +182,24 @@ export function WatchlistPanel({ dataSource, onOpenRecall }: WatchlistPanelProps
         </p>
       )}
 
-      {error && (
+      {loadError && (
         <div className="state-box state-error" role="alert">
-          <p>Could not update the watch list. {error}</p>
+          <p>Could not load the watch list. {loadError}</p>
+          <button type="button" onClick={() => setAttempt((current) => current + 1)}>
+            Retry
+          </button>
         </div>
       )}
 
-      {!loading && items.length === 0 && <p className="hint">No drugs on your watch list yet.</p>}
+      {actionError && (
+        <div className="state-box state-error" role="alert">
+          <p>Could not update the watch list. {actionError}</p>
+        </div>
+      )}
+
+      {!loading && !loadError && items.length === 0 && (
+        <p className="hint">No drugs on your watch list yet.</p>
+      )}
 
       {items.length > 0 && (
         <ul className="watchlist-items">
@@ -179,14 +228,21 @@ export function WatchlistPanel({ dataSource, onOpenRecall }: WatchlistPanelProps
             </button>
           </div>
 
+          {isTruncated && (
+            <p className="watchlist-truncated">
+              Showing the newest 100 alerts per category. Mark alerts as seen to check for older
+              updates.
+            </p>
+          )}
+
           {alerts.newRecalls.length > 0 && (
             <div>
               <h4>New recalls</h4>
               <ul className="recent-list">
                 {alerts.newRecalls.map((alert) => (
-                  <li key={`new-${alert.recall.recallNumber}`}>
+                  <li key={`new-${alert.drugTerm}-${alert.recall.recallNumber}`}>
                     <div>
-                      <strong>{alert.recall.recallNumber}</strong> {alertReason(alert)},{' '}
+                      <strong>{alert.recall.recallNumber}</strong> {alert.drugTerm},{' '}
                       {displayValue(alert.recall.classification)},{' '}
                       {formatDate(alert.recall.reportDate)}
                     </div>
@@ -208,9 +264,11 @@ export function WatchlistPanel({ dataSource, onOpenRecall }: WatchlistPanelProps
               <h4>Updated recalls</h4>
               <ul className="recent-list">
                 {alerts.updatedRecalls.map((alert) => (
-                  <li key={`updated-${alert.recall.recallNumber}-${alert.changedAt}`}>
+                  <li
+                    key={`updated-${alert.drugTerm}-${alert.recall.recallNumber}-${alert.changedAt}`}
+                  >
                     <div>
-                      <strong>{alert.recall.recallNumber}</strong> {alertReason(alert)},{' '}
+                      <strong>{alert.recall.recallNumber}</strong> {alert.drugTerm},{' '}
                       {displayValue(alert.recall.classification)}
                     </div>
                     <ul className="watchlist-changes">

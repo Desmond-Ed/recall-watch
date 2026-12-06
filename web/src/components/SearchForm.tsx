@@ -4,40 +4,83 @@ import type { RecallListQuery } from '../api/RecallDataSource';
 const CLASSIFICATIONS = ['Class I', 'Class II', 'Class III'];
 const STATUSES = ['Ongoing', 'Completed', 'Terminated'];
 
-export interface SearchFormProps {
-  disabled?: boolean;
-  onSearch: (query: RecallListQuery) => void;
+export interface SearchFilters {
+  drug: string;
+  classification: string;
+  status: string;
+  since: string;
 }
 
-export function SearchForm({ disabled = false, onSearch }: SearchFormProps) {
-  const [drug, setDrug] = useState('');
-  const [classification, setClassification] = useState('');
-  const [status, setStatus] = useState('');
-  const [since, setSince] = useState('');
+export const EMPTY_SEARCH_FILTERS: SearchFilters = {
+  drug: '',
+  classification: '',
+  status: '',
+  since: '',
+};
+
+export interface SearchFormProps {
+  disabled?: boolean;
+  filters?: SearchFilters;
+  onFiltersChange?: (filters: SearchFilters) => void;
+  onSearch: (query: RecallListQuery) => void;
+  onReset?: () => void;
+}
+
+export function SearchForm({
+  disabled = false,
+  filters: controlledFilters,
+  onFiltersChange,
+  onSearch,
+  onReset,
+}: SearchFormProps) {
+  const [internalFilters, setInternalFilters] = useState<SearchFilters>(EMPTY_SEARCH_FILTERS);
+  const filters = controlledFilters ?? internalFilters;
+
+  function updateField(field: keyof SearchFilters, value: string) {
+    const next = { ...filters, [field]: value };
+    if (onFiltersChange) {
+      onFiltersChange(next);
+    } else {
+      setInternalFilters(next);
+    }
+  }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const query: RecallListQuery = { pageSize: 20 };
-    if (drug.trim()) {
-      query.drug = drug.trim();
+    if (filters.drug.trim()) {
+      query.drug = filters.drug.trim();
     }
-    if (classification) {
-      query.classification = classification;
+    if (filters.classification) {
+      query.classification = filters.classification;
     }
-    if (status) {
-      query.status = status;
+    if (filters.status) {
+      query.status = filters.status;
     }
-    if (since) {
-      query.since = since;
+    if (filters.since) {
+      query.since = filters.since;
     }
     onSearch(query);
   }
 
-  function handleTextChange(setter: (value: string) => void) {
+  function handleReset() {
+    if (onFiltersChange) {
+      onFiltersChange(EMPTY_SEARCH_FILTERS);
+    } else {
+      setInternalFilters(EMPTY_SEARCH_FILTERS);
+    }
+    onReset?.();
+  }
+
+  function handleFieldChange(field: keyof SearchFilters) {
     return (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-      setter(event.target.value);
+      updateField(field, event.target.value);
     };
   }
+
+  const hasFilters = Boolean(
+    filters.drug || filters.classification || filters.status || filters.since,
+  );
 
   return (
     <form className="search-form" onSubmit={handleSubmit} aria-label="Recall search">
@@ -45,15 +88,15 @@ export function SearchForm({ disabled = false, onSearch }: SearchFormProps) {
         <span>Drug name</span>
         <input
           type="text"
-          value={drug}
-          onChange={handleTextChange(setDrug)}
+          value={filters.drug}
+          onChange={handleFieldChange('drug')}
           placeholder="e.g. semaglutide"
           maxLength={200}
         />
       </label>
       <label className="field">
         <span>Classification</span>
-        <select value={classification} onChange={handleTextChange(setClassification)}>
+        <select value={filters.classification} onChange={handleFieldChange('classification')}>
           <option value="">Any</option>
           {CLASSIFICATIONS.map((value) => (
             <option key={value} value={value}>
@@ -64,7 +107,7 @@ export function SearchForm({ disabled = false, onSearch }: SearchFormProps) {
       </label>
       <label className="field">
         <span>Status</span>
-        <select value={status} onChange={handleTextChange(setStatus)}>
+        <select value={filters.status} onChange={handleFieldChange('status')}>
           <option value="">Any</option>
           {STATUSES.map((value) => (
             <option key={value} value={value}>
@@ -75,11 +118,16 @@ export function SearchForm({ disabled = false, onSearch }: SearchFormProps) {
       </label>
       <label className="field">
         <span>Reported on or after</span>
-        <input type="date" value={since} onChange={handleTextChange(setSince)} />
+        <input type="date" value={filters.since} onChange={handleFieldChange('since')} />
       </label>
-      <button type="submit" className="button-primary" disabled={disabled}>
-        Search
-      </button>
+      <div className="search-actions">
+        <button type="submit" className="button-primary" disabled={disabled}>
+          Search
+        </button>
+        <button type="button" onClick={handleReset} disabled={disabled || !hasFilters}>
+          Reset
+        </button>
+      </div>
     </form>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { RecallDataSource } from '../api/RecallDataSource';
 import type { DrugSummary } from '../api/types';
 import { displayValue, formatDate } from '../lib/format';
@@ -8,20 +8,50 @@ export interface DrugSummaryViewProps {
   drug: string;
   onBack: () => void;
   onOpenRecall: (recallNumber: string) => void;
+  onWatchAdded?: () => void;
 }
 
-export function DrugSummaryView({ dataSource, drug, onBack, onOpenRecall }: DrugSummaryViewProps) {
+function isAbortError(cause: unknown): boolean {
+  return cause instanceof Error && cause.name === 'AbortError';
+}
+
+export function DrugSummaryView({
+  dataSource,
+  drug,
+  onBack,
+  onOpenRecall,
+  onWatchAdded,
+}: DrugSummaryViewProps) {
   const [summary, setSummary] = useState<DrugSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [watching, setWatching] = useState(false);
+  const [watchNotice, setWatchNotice] = useState<string | null>(null);
+  const [watchError, setWatchError] = useState<string | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    headingRef.current?.focus();
+    setWatchNotice(null);
+    setWatchError(null);
+  }, [drug]);
+
+  useEffect(() => {
+    const controller = new AbortController();
     let cancelled = false;
     setLoading(true);
     setError(null);
     dataSource
-      .getDrugSummary(drug)
+      .getDrugSummary(drug, { signal: controller.signal })
       .then((next) => {
         if (cancelled) {
           return;
@@ -30,7 +60,7 @@ export function DrugSummaryView({ dataSource, drug, onBack, onOpenRecall }: Drug
         setLoading(false);
       })
       .catch((cause: unknown) => {
-        if (cancelled) {
+        if (cancelled || isAbortError(cause)) {
           return;
         }
         setError(cause instanceof Error ? cause.message : 'Something went wrong.');
@@ -38,15 +68,56 @@ export function DrugSummaryView({ dataSource, drug, onBack, onOpenRecall }: Drug
       });
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [dataSource, drug, attempt]);
 
+  async function handleWatchDrug() {
+    setWatching(true);
+    setWatchNotice(null);
+    setWatchError(null);
+    try {
+      const item = await dataSource.addToWatchlist(drug);
+      if (!mountedRef.current) {
+        return;
+      }
+      setWatchNotice(`Now watching ${item.drugTerm}.`);
+      onWatchAdded?.();
+    } catch (cause) {
+      if (!mountedRef.current) {
+        return;
+      }
+      setWatchError(cause instanceof Error ? cause.message : 'Could not watch this drug.');
+    } finally {
+      if (mountedRef.current) {
+        setWatching(false);
+      }
+    }
+  }
+
   return (
     <section aria-label="Drug summary" className="summary-view">
-      <button type="button" onClick={onBack}>
-        Back to search
-      </button>
-      <h2>Summary for {drug}</h2>
+      <div className="view-actions">
+        <button type="button" onClick={onBack}>
+          Back to search
+        </button>
+        <button type="button" disabled={watching} onClick={handleWatchDrug}>
+          Watch this drug
+        </button>
+      </div>
+      <h2 ref={headingRef} tabIndex={-1}>
+        Summary for {drug}
+      </h2>
+      {watchNotice && (
+        <p className="watchlist-notice" role="status">
+          {watchNotice}
+        </p>
+      )}
+      {watchError && (
+        <div className="state-box state-error" role="alert">
+          <p>Could not watch this drug. {watchError}</p>
+        </div>
+      )}
       {loading && (
         <p className="hint" role="status">
           Loading summary...

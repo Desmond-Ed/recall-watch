@@ -13,6 +13,11 @@ export interface RecallsState {
   search: (query: RecallListQuery) => void;
   goToPage: (page: number) => void;
   retry: () => void;
+  reset: () => void;
+}
+
+function isAbortError(cause: unknown): boolean {
+  return cause instanceof Error && cause.name === 'AbortError';
 }
 
 export function useRecalls(dataSource: RecallDataSource): RecallsState {
@@ -27,11 +32,12 @@ export function useRecalls(dataSource: RecallDataSource): RecallsState {
     if (!submittedQuery) {
       return;
     }
+    const controller = new AbortController();
     let cancelled = false;
     setState('loading');
     setError(null);
     dataSource
-      .listRecalls({ ...submittedQuery, page })
+      .listRecalls({ ...submittedQuery, page }, { signal: controller.signal })
       .then((next) => {
         if (cancelled) {
           return;
@@ -40,7 +46,7 @@ export function useRecalls(dataSource: RecallDataSource): RecallsState {
         setState('success');
       })
       .catch((cause: unknown) => {
-        if (cancelled) {
+        if (cancelled || isAbortError(cause)) {
           return;
         }
         setError(cause instanceof Error ? cause.message : 'Something went wrong.');
@@ -48,6 +54,7 @@ export function useRecalls(dataSource: RecallDataSource): RecallsState {
       });
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [dataSource, submittedQuery, page, attempt]);
 
@@ -64,5 +71,13 @@ export function useRecalls(dataSource: RecallDataSource): RecallsState {
     setAttempt((current) => current + 1);
   }, []);
 
-  return { submittedQuery, page, result, state, error, search, goToPage, retry };
+  const reset = useCallback(() => {
+    setSubmittedQuery(null);
+    setPage(1);
+    setResult(null);
+    setState('idle');
+    setError(null);
+  }, []);
+
+  return { submittedQuery, page, result, state, error, search, goToPage, retry, reset };
 }

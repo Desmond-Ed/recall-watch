@@ -11,6 +11,20 @@ export interface RecallResultsProps {
   onOpenRecall: (recallNumber: string) => void;
 }
 
+function classificationBadgeClass(classification: string | null): string {
+  const normalized = classification?.trim().toLowerCase();
+  if (normalized === 'class i') {
+    return 'badge badge-class-1';
+  }
+  if (normalized === 'class ii') {
+    return 'badge badge-class-2';
+  }
+  if (normalized === 'class iii') {
+    return 'badge badge-class-3';
+  }
+  return 'badge';
+}
+
 export function RecallResults({
   state,
   result,
@@ -65,7 +79,9 @@ export function RecallResults({
             <li key={recall.recallNumber} className="recall-card">
               <div className="recall-card-header">
                 <h2>{recall.recallNumber}</h2>
-                <span className="badge">{displayValue(recall.classification)}</span>
+                <span className={classificationBadgeClass(recall.classification)}>
+                  {displayValue(recall.classification)}
+                </span>
                 <span className="badge badge-muted">{displayValue(recall.status)}</span>
               </div>
               {names && <p className="recall-names">{names}</p>}
