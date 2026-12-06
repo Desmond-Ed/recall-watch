@@ -19,7 +19,7 @@ A REST API and React dashboard over the free openFDA drug enforcement (recall) d
 In scope for v1:
 
 - openFDA drug enforcement endpoint only, stored in PostgreSQL
-- Endpoints: `/health`, `/recalls`, `/recalls/:recallNumber`, `/drugs/:name/summary`, `/watchlist` family
+- Endpoints: `/health`, `/sync/status`, `/recalls`, `/recalls/:recallNumber`, `/drugs/:name/summary`, `/watchlist` family
 - Recall change tracking (`recall_changes`) and `first_seen_at` to separate "new" and "updated" recalls from backfills
 - Anonymous `X-Client-Id` (separates browsers, not real authentication)
 - Zod validation, structured logs, central errors, tests, lint, typecheck
@@ -106,7 +106,7 @@ Node (current LTS), TypeScript strict, Express, Zod, pg with plain SQL, node-pg-
 - [x] Unit tests and database integration tests (`npm run test:integration`)
 - [x] Committed and pushed
 
-### Phase 4: Continuous integration (next)
+### Phase 4: Continuous integration (done)
 
 - [x] 4.1 `.github/workflows/ci.yml` on `push` and `pull_request` to `main`
 - [x] 4.2 `api` job: `npm ci`, lint, typecheck, unit tests, Postgres service container, migrate, integration tests, build
@@ -116,7 +116,7 @@ Node (current LTS), TypeScript strict, Express, Zod, pg with plain SQL, node-pg-
 - [x] 4.6 Defend it: write the CI job steps list by hand first
 - [x] Phase report and interview explanation done
 
-### Phase 5: Read API and contract
+### Phase 5: Read API and contract (done)
 
 - [x] 5.1 Extend `openfda:audit` to count empty `brand_names` and `generic_names`, record the result in `docs/decisions.md`
 - [x] 5.2 Reusable Zod validation middleware
@@ -130,7 +130,7 @@ Node (current LTS), TypeScript strict, Express, Zod, pg with plain SQL, node-pg-
 - [x] 5.10 Defend it: write the search SQL by hand first
 - [x] Phase report and interview explanation done
 
-### Phase 6: Thin web slice
+### Phase 6: Thin web slice (done)
 
 - [x] 6.1 Vite, React, TypeScript, ESLint, Prettier, Vitest, React Testing Library
 - [x] 6.2 `RecallDataSource` interface with an HTTP adapter
@@ -141,7 +141,7 @@ Node (current LTS), TypeScript strict, Express, Zod, pg with plain SQL, node-pg-
 - [x] 6.7 Defend it: write one component and its test by hand
 - [x] Phase report and interview explanation done
 
-### Phase 7: Scheduled sync and public demo
+### Phase 7: Scheduled sync and public demo (done)
 
 - [x] 7.1 Per-record validation in sync, with rejected records counted in `sync_runs`
 - [x] 7.2 `npm run snapshot` exports API-shaped JSON plus a metadata file with the snapshot date and record count
@@ -153,7 +153,7 @@ Node (current LTS), TypeScript strict, Express, Zod, pg with plain SQL, node-pg-
 - [x] 7.8 Defend it: explain in your own words why the demo reuses the sync pipeline
 - [x] Phase report and interview explanation done
 
-### Phase 8: Watch list and change tracking
+### Phase 8: Watch list and change tracking (done)
 
 - [x] 8.1 Migration: `first_seen_at` on `recalls`, `recall_changes` table, `watchlist` with unique `(client_id, drug_term)`
 - [x] 8.2 Sync writes a `recall_changes` row when `status`, `classification` or `termination_date` differ
@@ -165,7 +165,7 @@ Node (current LTS), TypeScript strict, Express, Zod, pg with plain SQL, node-pg-
 - [x] 8.8 Defend it: write the alerts query by hand first
 - [x] Phase report and interview explanation done
 
-### Phase 9: Hardening (trimmed)
+### Phase 9: Hardening (trimmed) (done)
 
 - [x] 9.1 `helmet`, CORS from `ALLOWED_ORIGINS` (no wildcard by default), body size limit
 - [x] 9.2 Request id in logs and response header
@@ -177,7 +177,7 @@ Node (current LTS), TypeScript strict, Express, Zod, pg with plain SQL, node-pg-
 - [x] 9.8 Defend it: write one hardening middleware or test by hand
 - [x] Phase report and interview explanation done
 
-### Phase 10: Docs, QA and portfolio
+### Phase 10: Docs, QA and portfolio (done locally)
 
 - [x] 10.1 `docs/architecture.md` with Mermaid diagram, SQL/index notes, and data problems (change tracking, `first_seen_at`, sparse `openfda` names)
 - [x] 10.2 README: what it is, live demo link, screenshots or short GIF of the local full stack, quick start, disclaimer, limitations
@@ -188,6 +188,16 @@ Node (current LTS), TypeScript strict, Express, Zod, pg with plain SQL, node-pg-
 - [x] 10.7 GitHub description and topics set and confirmed with `gh repo view`
 - [ ] Pin the repository on the GitHub profile. This is a manual web UI step. There is no official GitHub API for pinning a repository to a profile.
 - [x] Phase report done
+
+### Remediation and hardening (Phases A to F)
+
+- [x] Phase A: IP write and read rate limits, `TRUST_PROXY`, query-free request path logs, atomic watchlist cap via `pg_advisory_xact_lock`, unified secret redaction (decoded passwords, `error.cause`), `redirect: 'error'` and exact `Link` path checks in openFDA client
+- [x] Phase B: 2-arg `(1001, 1)` sync advisory lock, `FOR UPDATE` row locks, `IS DISTINCT FROM` no-op upsert guard, `AbortSignal` CLI abort handling, resilient `.nullish()` openFDA schema, normalized search/watchlist whitespace, `checkedAt`/`seenThrough`/`truncated` alert cursor
+- [x] Phase C: Migration `0004` index optimization (`lower(classification)`, `lower(status)`, composite sort), parallel drug summary without redundant `count(*)`, bounded `pg.Pool` and `/health` timeouts, `GET /sync/status`, slim v2 snapshot export (`recalls-index.json` + year-bucketed `details/*.json`)
+- [x] Phase D: v2 lazy static snapshot adapter, promise reset on failure, safe `localStorage`, immediate demo watchlist with 50-item cap, `X-Client-Id` regex validation, request timeouts/`AbortController`, preserved search form/watchlist state, hash routing, duplicate alert key fix, accessibility and badge polish
+- [x] Phase E: Synced `docs/openapi.yaml` + automated `contract.test.ts`, `snapshot:verify` script + tests, Node `engines` + Vitest v8 coverage, CI `build:demo` check, SHA-pinned actions, least-privilege split `refresh.yml`
+- [x] Phase F: End-to-end local verification (`api` unit/integration, compiled API smoke check, `web` unit/build/demo/preview + local Lighthouse, `npm audit`), updated docs
+- [ ] Push remediation commits to `origin/main` and verify remote GitHub Actions (`ci` and `refresh-demo`) runs
 
 ## 8. After the build
 

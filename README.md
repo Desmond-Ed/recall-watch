@@ -94,11 +94,18 @@ npm run sync -- --since=2026-01-01
 ```
 
 The sync pages through openFDA with the Link header and `search_after`, and it
-upserts by `recall_number`. Running it again is safe and does not duplicate
-rows. Records with an empty `recall_number` are skipped and counted. Records
-that fail per-record validation are rejected and counted in
-`sync_runs.rejected_count`. The scheduled refresh workflow in
-`.github/workflows/refresh.yml` runs every Monday and has deployed the demo.
+upserts by `recall_number`. A PostgreSQL advisory lock (`pg_try_advisory_lock(1001, 1)`)
+prevents overlapping sync runs, and `ON CONFLICT` skips unchanged row rewrites
+with `IS DISTINCT FROM` so `updated_at` only moves when a stored recall changes.
+Records with an empty `recall_number` are skipped and counted. Records that
+fail per-record validation are rejected, logged at `warn` level with issue
+paths, and counted in `sync_runs.rejected_count`.
+
+Note on `--since`: `--since` filters openFDA by `report_date:[since TO today]`.
+Status or termination date updates on older recalls (and records with a future
+`report_date`) are not returned by `--since` and require a full `npm run sync`.
+The scheduled refresh workflow in `.github/workflows/refresh.yml` runs a full
+sync every Monday.
 
 Apply migrations to the test database and run the integration tests:
 
@@ -137,6 +144,8 @@ The server reads `PORT` and `DATABASE_URL` from `.env`. Read routes:
   error shape.
 - `GET /drugs/:name/summary` returns counts by classification and status plus
   the five newest matching recalls.
+- `GET /sync/status` returns `lastSuccessfulSyncAt`, `lastRunStatus`, and
+  `totalRecalls` without exposing internal sync error messages.
 
 Every response uses camelCase field names. Errors use
 `{ "error": { "code": "...", "message": "..." } }`.
@@ -145,6 +154,7 @@ Examples:
 
 ```bash
 curl "http://localhost:3000/health"
+curl "http://localhost:3000/sync/status"
 curl "http://localhost:3000/recalls?drug=semaglutide&pageSize=5"
 curl "http://localhost:3000/recalls/D-321-2016"
 curl "http://localhost:3000/drugs/semaglutide/summary"
@@ -168,13 +178,16 @@ not authentication. Accounts with JWTs are planned for v2.
   returns `201` when the term is new and `200` when it already exists.
 - `DELETE /watchlist/:drugTerm` removes a term and returns `204` even when the
   term was not on the list.
-- `GET /watchlist/alerts` returns new recalls and changed recalls since the
-  client's `last_seen_at`.
-- `POST /watchlist/alerts/seen` marks all alerts as seen. Send
-  `{ "drugTerm": "semaglutide" }` to mark one term.
+- `GET /watchlist/alerts` returns `checkedAt`, `newRecalls`, `updatedRecalls`,
+  and `truncated` flags (`newRecalls`, `updatedRecalls`, capped at 100 each)
+  since each watched term's `last_seen_at`.
+- `POST /watchlist/alerts/seen` marks alerts as seen. Send `{}` to mark every
+  term, optional `drugTerm` to mark one term, or optional `seenThrough` (ISO
+  timestamp) so alerts added after `checkedAt` are not skipped.
 
-Terms are trimmed and compared in lower case. A client can watch at most 50
-terms. A missing client id returns `400 CLIENT_ID_REQUIRED`, and a full list
+Terms are trimmed, lowercased, and space-collapsed. A client can watch at most
+50 terms (enforced atomically with a per-client PostgreSQL transaction advisory
+lock). A missing client id returns `400 CLIENT_ID_REQUIRED`, and a full list
 returns `409 WATCHLIST_LIMIT_REACHED`. A recall counts as new when it was first
 seen after `last_seen_at`. A recall counts as updated when its status,
 classification or termination date changed after `last_seen_at`.
@@ -189,7 +202,7 @@ curl -H "X-Client-Id: demo-client-123" -H "Content-Type: application/json" \
 
 ## Security and hardening
 
-The API is not production ready. Phase 9 adds a basic hardening layer:
+The API is not production ready. Hardening controls include:
 
 - `helmet` sets standard security headers.
 - CORS only allows origins in `ALLOWED_ORIGINS`. The default is an empty list,
@@ -197,22 +210,34 @@ The API is not production ready. Phase 9 adds a basic hardening layer:
 - JSON bodies are limited by `JSON_BODY_LIMIT` (default `32kb`) and return
   `413 PAYLOAD_TOO_LARGE` when they are too big.
 - Every response has an `X-Request-Id` header that also appears in the request
-  log.
-- Watch list writes are rate limited per client id with
-  `WRITE_RATE_LIMIT_WINDOW_MS` and `WRITE_RATE_LIMIT_MAX`. A limited client gets
-  `429 RATE_LIMITED`.
-- The logger redacts `DATABASE_URL`, its password and `OPENFDA_API_KEY` from
-  error logs.
+  log. Request logs strip `?query` strings from `path` so drug searches are not
+  logged.
+- Watch list writes are rate limited per IP (`WRITE_IP_RATE_LIMIT_WINDOW_MS`,
+  `WRITE_IP_RATE_LIMIT_MAX`, default 120 per 60000 ms) before per-client-id
+  write limiting (`WRITE_RATE_LIMIT_WINDOW_MS`, `WRITE_RATE_LIMIT_MAX`, default
+  60 per 60000 ms). Reads on `/recalls`, `/drugs`, `/sync`, and `/watchlist` are
+  rate limited per IP (`READ_RATE_LIMIT_WINDOW_MS`, `READ_RATE_LIMIT_MAX`,
+  default 300 per 60000 ms), while `/health` stays unthrottled. Limited requests
+  receive `429 RATE_LIMITED`. `TRUST_PROXY` defaults to `false`.
+- The logger and CLI error sanitizers redact `DATABASE_URL`, `TEST_DATABASE_URL`,
+  their raw and URL-decoded passwords, and `OPENFDA_API_KEY`, including nested
+  `error.cause` chains.
+- The openFDA client sets `redirect: 'error'` and validates `Link` next-page
+  URLs against the configured base host and pathname.
+- `pg.Pool` uses bounded pool size and timeouts (`DB_POOL_MAX`,
+  `DB_STATEMENT_TIMEOUT_MS`), and `GET /health` times out stalled database
+  checks after `HEALTH_CHECK_TIMEOUT_MS` (default 2000 ms).
 - `SIGTERM` and `SIGINT` start a graceful shutdown that stops new connections,
   closes the database pool and exits. `SHUTDOWN_TIMEOUT_MS` limits the wait.
+- GitHub Actions workflows pin actions to 40-character commit SHAs and split the
+  Pages refresh into a read-only `build` job and a `deploy` job.
 
 `docs/architecture.md` lists what is covered and what is not covered, including
-accounts, TLS and multi-instance rate limiting. The anonymous watch list id is
-not authentication.
+accounts, TLS, `TRUST_PROXY` guidance, and multi-instance rate limiting. The
+anonymous watch list id is not authentication.
 
-`npm audit` was run on 2026-12-06. `api` reported 0 vulnerabilities after
-`npm audit fix` updated two transitive packages. `web` reported 0
-vulnerabilities.
+`npm audit` was run on 2026-12-06 in both `api` and `web` and reported 0
+vulnerabilities in each package.
 
 ## Web dashboard
 
@@ -227,10 +252,14 @@ npm run dev
 
 Open the printed local URL (default `http://localhost:5173`). The dashboard has:
 
-- a search form with drug, classification, status and report date filters
-- paginated results with loading, empty and error states, and a retry button
-- a recall detail view and a per drug summary view
-- a watch list that adds, removes and marks alerts as seen
+- a search form with drug, classification, status and report date filters, plus
+  a reset button and preserved inputs across view switches
+- paginated results with loading, empty and error states, retry, and distinct
+  Class I, II and III badges
+- a recall detail view, a per drug summary view with a "Watch this drug" action,
+  and URL hash navigation (`#/`, `#/recalls/...`, `#/drugs/...`)
+- a watch list that adds, removes, handles truncated/cursor alerts, and marks
+  alerts as seen
 - the medical safety disclaimer in the footer
 
 The browser generates an anonymous client id and stores it in `localStorage`
@@ -260,19 +289,25 @@ history.
 
 The public demo is live at https://desmond-ed.github.io/recall-watch/. It uses
 the same sync pipeline, then exports the database to static JSON so it can be
-hosted on GitHub Pages for free. The deployed snapshot was generated on
-2026-12-06 with 18,201 records and a latest report date of 2026-11-25.
+hosted on GitHub Pages for free. The live GitHub Pages site currently serves the
+snapshot deployed on 2026-12-06 (`18,201` records, latest report date
+`2026-11-25`) until the updated v2 snapshot changes are pushed and
+`.github/workflows/refresh.yml` runs.
 
 From the `api` directory, after the database is populated:
 
 ```bash
 npm run snapshot
+npm run snapshot:verify
 ```
 
-This writes `web/public/snapshot/recalls.json` and `meta.json`. The snapshot
-folder is git-ignored because it is generated data. A local run on 2026-12-05
-wrote 18,201 records and 21,217,799 bytes of recall JSON. That is one measured
-result on that date, not a general performance claim.
+This writes `web/public/snapshot/recalls-index.json`, year-bucketed detail
+files under `web/public/snapshot/details/`, and `meta.json` (`schemaVersion: 2`).
+The snapshot folder is git-ignored because it is generated data. A local run on
+2026-12-06 exported 18,201 records with `15,297,270` bytes in
+`recalls-index.json`, `6,209,187` bytes across 15 detail bucket files (`2012` to
+`2026`), and `413` bytes in `meta.json`. That is one measured result on that
+date, not a general performance claim.
 
 From the `web` directory:
 
@@ -282,15 +317,16 @@ npm run preview
 ```
 
 The demo build selects the static adapter, shows a "Static snapshot" banner
-with the snapshot date and record count, and does not call the live API. The
-snapshot leaves out the `openfda` object because the dashboard does not display
-it.
+with the snapshot date and record count, loads `recalls-index.json` for search
+and summaries, and fetches `details/<year>.json` lazily when opening a recall
+detail. The snapshot leaves out the `openfda` object because the dashboard does
+not display it.
 
 The scheduled job in `.github/workflows/refresh.yml` runs every Monday at 06:00
-UTC and can also be started manually. It starts PostgreSQL, applies migrations,
-syncs openFDA, writes the snapshot, builds the demo and deploys GitHub Pages.
-GitHub Pages is enabled with Source: GitHub Actions, and the workflow has
-deployed the site successfully.
+UTC and can also be started manually. Its `build` job (`contents: read`) starts
+PostgreSQL, applies migrations, syncs openFDA, writes and verifies the v2
+snapshot, and builds the demo artifact. Its `deploy` job (`pages: write`,
+`id-token: write`) configures and deploys GitHub Pages.
 
 ## Data source, licence and terms
 
@@ -318,18 +354,28 @@ and it does not prove that a product caused harm.
 
 ## Quality checks
 
-Lighthouse 13.7.0 was run on the deployed demo on 2026-12-06 with the command
+On 2026-12-06, the local test suites reported:
+
+- `api` unit tests (`npm test`): 133 passed (16 files)
+- `api` unit coverage (`npm run test:coverage`): 66.96% statements, 67.47% lines
+- `api` database integration tests (`npm run test:integration`): 47 passed (5 files)
+- `web` tests (`npm test`): 41 passed (4 files)
+- `web` coverage (`npm run test:coverage`): 86.23% statements, 86% lines
+- `npm audit`: 0 vulnerabilities in `api` (301 packages) and 0 vulnerabilities in `web` (202 packages)
+
+Lighthouse 13.7.0 was run on the deployed v1 demo on 2026-12-06 with the command
 below. Scores: performance 75, accessibility 100, best practices 96, SEO 90.
-The performance score is limited by the large static snapshot and is not a
-claim about other hardware or networks.
 
 ```bash
 npx lighthouse https://desmond-ed.github.io/recall-watch/ \
   --only-categories=performance,accessibility,best-practices,seo
 ```
 
-`npm audit` was run on 2026-12-06 and both packages reported 0 vulnerabilities
-after `npm audit fix` updated two transitive `api` dependencies.
+After splitting the snapshot into `recalls-index.json` and lazy detail buckets,
+Lighthouse 13.7.0 was run locally against `vite preview` (`http://127.0.0.1:4173/`)
+on 2026-12-06. Local preview scores: performance 98, accessibility 100, best
+practices 100, SEO 91. Local preview scores reflect localhost serving without
+network latency and are not a claim about remote hosting or other hardware.
 
 ## Limitations
 
@@ -338,7 +384,9 @@ after `npm audit fix` updated two transitive `api` dependencies.
 - There are no user accounts or logins. The watch list uses an anonymous id that
   is not authentication.
 - The hosted API is not deployed. The API runs locally with Docker Compose.
-- Rate limiting is in memory and per process. It does not cover reads.
+- Read and write rate limiting are in memory and per process.
+- `--since` syncs filter openFDA by `report_date`, so updates on older recalls
+  require a full sync.
 - The project is not production ready. See `docs/architecture.md` for the full
   list of what is and is not covered.
 
