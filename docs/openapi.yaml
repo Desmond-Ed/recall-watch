@@ -3,14 +3,15 @@ info:
   title: recall-watch API
   version: 0.1.0
   description: |
-    Read API for drug recall records copied from the free openFDA drug
-    enforcement dataset into PostgreSQL.
+    REST API for drug recall records copied from the free openFDA drug
+    enforcement dataset into PostgreSQL, including search, recall details,
+    per-drug summaries, sync freshness status, and an anonymous watch list with
+    change tracking.
 
     This is an information tool, not medical advice. openFDA recall data does
     not prove harm.
 
-    This file describes the API implemented in Phase 5. It is not a claim that
-    the project is production ready.
+    This project is not production ready.
   license:
     name: MIT
     url: https://opensource.org/license/mit
@@ -25,6 +26,8 @@ tags:
     description: Drug recall search and detail
   - name: drugs
     description: Per-drug recall summaries
+  - name: sync
+    description: Sync freshness and stored record counts
   - name: watchlist
     description: Anonymous per-browser drug watch list and alerts
 paths:
@@ -72,6 +75,8 @@ paths:
                 $ref: '#/components/schemas/RecallListResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
   /recalls/{recallNumber}:
@@ -88,8 +93,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/RecallDetailResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
   /drugs/{name}/summary:
@@ -111,6 +120,24 @@ paths:
                 $ref: '#/components/schemas/DrugSummaryResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /sync/status:
+    get:
+      tags: [sync]
+      operationId: getSyncStatus
+      summary: Report the latest sync status and stored recall count
+      responses:
+        '200':
+          description: Sync freshness summary and stored recall count.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncStatusResponse'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
   /watchlist:
@@ -129,6 +156,8 @@ paths:
                 $ref: '#/components/schemas/WatchlistListResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
     post:
@@ -191,6 +220,8 @@ paths:
                 $ref: '#/components/schemas/WatchlistAlertsResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
   /watchlist/alerts/seen:
@@ -199,7 +230,8 @@ paths:
       operationId: markWatchlistSeen
       summary: Mark alerts as seen
       description: |
-        Sets last_seen_at to now. Send an optional drugTerm to mark one term,
+        Advances last_seen_at to now or up to the optional seenThrough timestamp
+        (never moving backwards). Send an optional drugTerm to mark one term,
         or an empty body to mark every watched term.
       parameters:
         - $ref: '#/components/parameters/ClientIdHeader'
@@ -284,6 +316,7 @@ components:
       schema:
         type: integer
         minimum: 1
+        maximum: 100000
         default: 1
     PageSizeQuery:
       name: pageSize
@@ -363,7 +396,7 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     TooManyRequests:
-      description: The client sent too many write requests in the rate limit window.
+      description: The client exceeded a read or write rate limit in the active window.
       content:
         application/json:
           schema:
@@ -619,6 +652,10 @@ components:
           minLength: 1
           maxLength: 200
           example: semaglutide
+        seenThrough:
+          type: string
+          format: date-time
+          example: '2026-12-06T12:00:00.000Z'
     WatchlistItemResponse:
       type: object
       required: [data]
@@ -661,10 +698,21 @@ components:
             $ref: '#/components/schemas/RecallChange'
         recall:
           $ref: '#/components/schemas/RecallListItem'
-    WatchlistAlerts:
+    WatchlistAlertsTruncation:
       type: object
       required: [newRecalls, updatedRecalls]
       properties:
+        newRecalls:
+          type: boolean
+        updatedRecalls:
+          type: boolean
+    WatchlistAlerts:
+      type: object
+      required: [checkedAt, newRecalls, updatedRecalls, truncated]
+      properties:
+        checkedAt:
+          type: string
+          format: date-time
         newRecalls:
           type: array
           items:
@@ -673,12 +721,35 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/UpdatedRecallAlert'
+        truncated:
+          $ref: '#/components/schemas/WatchlistAlertsTruncation'
     WatchlistAlertsResponse:
       type: object
       required: [data]
       properties:
         data:
           $ref: '#/components/schemas/WatchlistAlerts'
+    SyncStatus:
+      type: object
+      required: [lastSuccessfulSyncAt, lastRunStatus, totalRecalls]
+      properties:
+        lastSuccessfulSyncAt:
+          type: string
+          format: date-time
+          nullable: true
+        lastRunStatus:
+          type: string
+          enum: [running, success, failed]
+          nullable: true
+        totalRecalls:
+          type: integer
+          minimum: 0
+    SyncStatusResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/SyncStatus'
     HealthResponse:
       type: object
       required: [status, database, uptimeSeconds, time]
