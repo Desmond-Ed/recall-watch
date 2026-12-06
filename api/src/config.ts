@@ -24,6 +24,30 @@ const originListSchema = z
       : [],
   );
 
+const trustProxySchema = z.preprocess(
+  (value) => (value === undefined ? 'false' : value),
+  z
+    .string()
+    .trim()
+    .transform((value, ctx) => {
+      const lower = value.toLowerCase();
+      if (lower === 'false') {
+        return false;
+      }
+      if (lower === 'true') {
+        return true;
+      }
+      if (/^\d+$/.test(value)) {
+        return Number(value);
+      }
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Use true, false, or a non-negative integer hop count',
+      });
+      return z.NEVER;
+    }),
+);
+
 const envSchema = scriptEnvSchema.extend({
   PORT: z.coerce.number().int().min(1).max(65535),
   DATABASE_URL: z.string().min(1),
@@ -31,6 +55,11 @@ const envSchema = scriptEnvSchema.extend({
   JSON_BODY_LIMIT: bodyLimitSchema.default('32kb'),
   WRITE_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1).default(60000),
   WRITE_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(60),
+  WRITE_IP_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1).default(60000),
+  WRITE_IP_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(120),
+  READ_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1).default(60000),
+  READ_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(300),
+  TRUST_PROXY: trustProxySchema,
   SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(1).default(10000),
 });
 

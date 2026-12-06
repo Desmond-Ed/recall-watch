@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import cors from 'cors';
 import express, { type Express } from 'express';
+import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
 import type { Logger } from 'pino';
 import { pinoHttp } from 'pino-http';
@@ -11,15 +12,20 @@ import { createHealthRouter } from './routes/health.js';
 import { createRecallsRouter } from './routes/recalls.js';
 import { createWatchlistRouter } from './routes/watchlist.js';
 
-export interface WriteRateLimitOptions {
+export interface RateLimitOptions {
   windowMs: number;
   max: number;
 }
 
+export type WriteRateLimitOptions = RateLimitOptions;
+
 export interface AppOptions {
   allowedOrigins?: string[];
   jsonBodyLimit?: string;
-  writeRateLimit?: WriteRateLimitOptions;
+  writeRateLimit?: RateLimitOptions;
+  writeIpRateLimit?: RateLimitOptions;
+  readRateLimit?: RateLimitOptions;
+  trustProxy?: boolean | number;
 }
 
 export interface AppDeps extends AppOptions {
@@ -35,9 +41,14 @@ export function createApp({
   allowedOrigins = [],
   jsonBodyLimit = '32kb',
   writeRateLimit = { windowMs: 60_000, max: 60 },
+  writeIpRateLimit = { windowMs: 60_000, max: 120 },
+  readRateLimit = { windowMs: 60_000, max: 300 },
+  trustProxy = false,
 }: AppDeps): Express {
   const app = express();
   const origins = new Set(allowedOrigins);
+
+  app.set('trust proxy', trustProxy);
 
   app.use(
     pinoHttp({
@@ -48,7 +59,11 @@ export function createApp({
         return requestId;
       },
       serializers: {
-        req: (req) => ({ id: req.id, method: req.method, path: req.url }),
+        req: (req) => ({
+          id: req.id,
+          method: req.method,
+          path: typeof req.url === 'string' ? req.url.split('?')[0] : req.url,
+        }),
         res: (res) => ({ statusCode: res.statusCode }),
       },
     }),
@@ -67,6 +82,22 @@ export function createApp({
     }),
   );
 
+  const readLimiter = rateLimit({
+    windowMs: readRateLimit.windowMs,
+    limit: readRateLimit.max,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    validate: trustProxy === true ? { trustProxy: false } : undefined,
+    handler: (_req, res) => {
+      res.status(429).json({
+        error: {
+          code: 'RATE_LIMITED',
+          message: 'Too many requests. Try again later.',
+        },
+      });
+    },
+  });
+
   const databaseCheck =
     checkDatabase ??
     (async () => {
@@ -75,9 +106,12 @@ export function createApp({
 
   app.use(express.json({ limit: jsonBodyLimit }));
   app.use('/health', createHealthRouter(logger, databaseCheck));
-  app.use('/recalls', createRecallsRouter(db));
-  app.use('/drugs', createDrugsRouter(db));
-  app.use('/watchlist', createWatchlistRouter(db, { writeRateLimit }));
+  app.use('/recalls', readLimiter, createRecallsRouter(db));
+  app.use('/drugs', readLimiter, createDrugsRouter(db));
+  app.use(
+    '/watchlist',
+    createWatchlistRouter(db, { writeRateLimit, writeIpRateLimit, readLimiter, trustProxy }),
+  );
   app.use(notFoundHandler);
   app.use(createErrorHandler(logger));
 

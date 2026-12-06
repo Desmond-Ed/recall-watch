@@ -41,7 +41,24 @@ describe('loadConfig', () => {
     expect(config.JSON_BODY_LIMIT).toBe('32kb');
     expect(config.WRITE_RATE_LIMIT_WINDOW_MS).toBe(60000);
     expect(config.WRITE_RATE_LIMIT_MAX).toBe(60);
+    expect(config.WRITE_IP_RATE_LIMIT_WINDOW_MS).toBe(60000);
+    expect(config.WRITE_IP_RATE_LIMIT_MAX).toBe(120);
+    expect(config.READ_RATE_LIMIT_WINDOW_MS).toBe(60000);
+    expect(config.READ_RATE_LIMIT_MAX).toBe(300);
+    expect(config.TRUST_PROXY).toBe(false);
     expect(config.SHUTDOWN_TIMEOUT_MS).toBe(10000);
+  });
+
+  it('parses valid TRUST_PROXY values and rejects invalid ones', () => {
+    expect(loadConfig({ PORT: '3000', DATABASE_URL, TRUST_PROXY: 'TRUE' }).TRUST_PROXY).toBe(true);
+    expect(loadConfig({ PORT: '3000', DATABASE_URL, TRUST_PROXY: 'false' }).TRUST_PROXY).toBe(
+      false,
+    );
+    expect(loadConfig({ PORT: '3000', DATABASE_URL, TRUST_PROXY: '1' }).TRUST_PROXY).toBe(1);
+    expect(loadConfig({ PORT: '3000', DATABASE_URL, TRUST_PROXY: '0' }).TRUST_PROXY).toBe(0);
+    expect(() => loadConfig({ PORT: '3000', DATABASE_URL, TRUST_PROXY: 'loopback' })).toThrow(
+      /TRUST_PROXY/,
+    );
   });
 
   it('parses a comma separated ALLOWED_ORIGINS list', () => {

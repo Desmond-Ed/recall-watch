@@ -95,6 +95,27 @@ describe('request id', () => {
     expect(second.headers['x-request-id']).not.toBe(firstId);
     expect(lines.join('\n')).toContain(firstId);
   });
+
+  it('strips query parameters from logged request paths', async () => {
+    const lines: string[] = [];
+    const requestLogger = createLogger(
+      { LOG_LEVEL: 'info' },
+      {
+        write(message: string) {
+          lines.push(message);
+        },
+      },
+    );
+    const app = createApp({ logger: requestLogger, db });
+
+    const res = await request(app).get('/recalls?drug=semaglutide');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(res.status).toBe(200);
+    const logText = lines.join('\n');
+    expect(logText).toContain('"/recalls"');
+    expect(logText).not.toContain('semaglutide');
+  });
 });
 
 describe('CORS', () => {
@@ -186,6 +207,48 @@ describe('write rate limit', () => {
 
     const read = await request(app).get('/watchlist').set('X-Client-Id', 'client-123');
     expect(read.status).toBe(200);
+  });
+
+  it('rate limits writes per IP even when X-Client-Id rotates', async () => {
+    const app = createApp({
+      logger,
+      db,
+      writeRateLimit: { windowMs: 60_000, max: 100 },
+      writeIpRateLimit: { windowMs: 60_000, max: 2 },
+    });
+
+    const removeWith = (clientId: string) =>
+      request(app).delete('/watchlist/semaglutide').set('X-Client-Id', clientId);
+
+    expect((await removeWith('client-11111111')).status).toBe(204);
+    expect((await removeWith('client-22222222')).status).toBe(204);
+    const limited = await removeWith('client-33333333');
+    expect(limited.status).toBe(429);
+    expect(limited.body).toEqual({
+      error: { code: 'RATE_LIMITED', message: 'Too many write requests. Try again later.' },
+    });
+  });
+});
+
+describe('read rate limit', () => {
+  it('returns 429 on read routes after the IP limit and keeps /health exempt', async () => {
+    const app = createApp({
+      logger,
+      db,
+      readRateLimit: { windowMs: 60_000, max: 2 },
+    });
+
+    expect((await request(app).get('/recalls')).status).toBe(200);
+    expect((await request(app).get('/recalls')).status).toBe(200);
+
+    const limited = await request(app).get('/watchlist').set('X-Client-Id', 'client-123');
+    expect(limited.status).toBe(429);
+    expect(limited.body).toEqual({
+      error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again later.' },
+    });
+
+    const health = await request(app).get('/health');
+    expect(health.status).toBe(200);
   });
 });
 

@@ -27,6 +27,15 @@ const app = createApp({
     windowMs: config.WRITE_RATE_LIMIT_WINDOW_MS,
     max: config.WRITE_RATE_LIMIT_MAX,
   },
+  writeIpRateLimit: {
+    windowMs: config.WRITE_IP_RATE_LIMIT_WINDOW_MS,
+    max: config.WRITE_IP_RATE_LIMIT_MAX,
+  },
+  readRateLimit: {
+    windowMs: config.READ_RATE_LIMIT_WINDOW_MS,
+    max: config.READ_RATE_LIMIT_MAX,
+  },
+  trustProxy: config.TRUST_PROXY,
 });
 
 const server = app.listen(config.PORT, (error?: Error) => {
