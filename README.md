@@ -28,8 +28,9 @@ prove harm.
 
 ## Quick start
 
-Requirements: Node 20 or newer, npm, Docker with Compose, and a free port for
-PostgreSQL (the example uses 5434).
+Requirements: Node 26 (the version used in CI and for the checks in this file;
+the web toolchain needs Node 22.12 or newer), npm, Docker with Compose, and a
+free port for PostgreSQL (the example uses 5432).
 
 ```bash
 git clone https://github.com/Desmond-Ed/recall-watch.git

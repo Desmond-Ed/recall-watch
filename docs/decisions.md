@@ -381,3 +381,35 @@ Entries use this format:
 - **Reason:** The manual run showed `health status 200`, a UUID `x-request-id` that also appeared in the request log, `x-content-type-options: nosniff`, `referrer-policy: no-referrer`, `delete 1 status 204`, `delete 2 status 429` with `RATE_LIMITED`, `large body status 413` with `PAYLOAD_TOO_LARGE`, an allowed origin header for `https://app.example`, no allow origin header for `https://evil.example`, and preflight status 204 with the allowed origin. The server was started with `ALLOWED_ORIGINS=https://app.example`, `JSON_BODY_LIMIT=1kb` and `WRITE_RATE_LIMIT_MAX=1`. These are single local results on 2026-12-06, not a general performance or security claim.
 - **Alternatives:** Rely only on the automated tests; check headers without a real server.
 - **Measurement command:** `npx tsx phase9-check.mts` from `api`, which spawned `node --import tsx src/server.ts` on port 3100, made the requests and closed the process.
+
+- **Date:** 2026-12-06
+- **Decision:** Expand `docs/architecture.md` with a Mermaid overview, a table and index inventory, the search path, the change tracking design and the measured openFDA data problems. Keep the Phase 9 security controls and the "Not covered" list in the same file.
+- **Reason:** A reviewer can follow one data path from openFDA to the API and UI, then see why each index and derived column exists. The data problems section ties the sparse `openfda` name fields and the empty `recall_number` to the design instead of presenting them as guesses. The architecture doc stays separate from the README so the README can stay short.
+- **Alternatives:** Keep the architecture notes only in the README; rely on the SQL migrations alone.
+
+- **Date:** 2026-12-06
+- **Decision:** Add a local full stack screenshot at `docs/screenshot-dashboard.png` and record a real Lighthouse run on the deployed demo.
+- **Reason:** The screenshot was captured from the local API and Vite dev server on 2026-12-06 after loading the search view, so it shows the real UI, watch list and disclaimer. Lighthouse 13.7.0 was run on https://desmond-ed.github.io/recall-watch/ on the same date and reported performance 75, accessibility 100, best practices 96 and SEO 90. The performance number is limited by the large static snapshot and is recorded as one run, not a general claim.
+- **Alternatives:** Add no screenshot; quote a Lighthouse score without a command or date.
+- **Measurement command:** `npx lighthouse https://desmond-ed.github.io/recall-watch/ --only-categories=performance,accessibility,best-practices,seo` with `CHROME_PATH` set to the local Chrome.
+
+- **Date:** 2026-12-06
+- **Decision:** Summarise the openFDA terms in the README and keep the source URLs in `docs/PORTFOLIO.md`. Record the documented limits as 240 requests per minute and 1,000 per day per IP without a key, or 240 per minute and 120,000 per day per key.
+- **Reason:** The terms page says openFDA data is public domain under CC0 1.0 unless marked otherwise, asks for optional attribution and offers the service as-is without warranty. The authentication page lists the limits. The project makes about 19 requests per full sync, but the README does not describe a measured rate limit result. Stating the source and the limits keeps the data use honest.
+- **Alternatives:** Claim the data is unrestricted without reading the terms; omit the rate limits.
+- **Sources:** https://open.fda.gov/terms/ and https://open.fda.gov/apis/authentication/
+
+- **Date:** 2026-12-06
+- **Decision:** Add `.gitattributes` with `* text=auto eol=lf` and binary markers for image and PDF files.
+- **Reason:** A fresh clone on Windows with `core.autocrlf=true` checked out CRLF files. Prettier defaults to LF, so `npm run format:check` failed in `web` on the clone even though the Linux CI job passes. Normalising to LF at checkout makes the local Windows command match CI. The main working tree already held LF files, so no source file content changed.
+- **Alternatives:** Set `endOfLine: "auto"` in Prettier; ask Windows users to change `core.autocrlf`; accept a local-only format failure.
+
+- **Date:** 2026-12-06
+- **Decision:** Run a fresh clone test from the public repository following the README. Clone to a temporary directory, copy `.env.example` to `.env`, change the host port from 5432 to 5435 because 5432 was in use, run `docker compose up -d`, then `npm ci`, `npm run migrate:up`, `npm run sync -- --max=200`, `npm run build` and the API, then the integration tests. Run `npm ci`, `format:check`, `lint`, `typecheck`, `test` and `build` in `web`.
+- **Reason:** The fresh database started healthy, migrations applied, the sync fetched 200 records and upserted 199 with 1 skipped, `/health` returned ok and `/recalls` returned 199 records. The API integration tests passed 39 of 39. The web checks passed after the line ending fix. This verified the documented commands on one Windows machine on 2026-12-06, not on every platform.
+- **Alternatives:** Trust the existing working copy; skip the line ending problem.
+
+- **Date:** 2026-12-06
+- **Decision:** Set the GitHub repository description and topics with `gh repo edit`. Leave pinning the repository on the profile as a manual step.
+- **Reason:** `gh repo edit` set the description and the topics drug-recalls, express, openfda, postgresql, react, rest-api, typescript and vite, and `gh repo view` confirmed them. The GitHub GraphQL mutation list has no mutation for pinning a repository. Pinning is a profile UI action, so the PIN is not done and is not claimed.
+- **Alternatives:** Guess at an undocumented pin API; claim the repository is pinned.

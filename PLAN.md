@@ -181,16 +181,16 @@ Node (current LTS), TypeScript strict, Express, Zod, pg with plain SQL, node-pg-
 
 - [x] 10.1 `docs/architecture.md` with Mermaid diagram, SQL/index notes, and data problems (change tracking, `first_seen_at`, sparse `openfda` names)
 - [x] 10.2 README: what it is, live demo link, screenshots or short GIF of the local full stack, quick start, disclaimer, limitations
-- [ ] 10.3 Fresh-clone test following the README exactly
+- [x] 10.3 Fresh-clone test following the README exactly
 - [x] 10.4 openFDA terms read and summarised accurately
 - [x] 10.5 Real Lighthouse score recorded with the date
 - [x] 10.6 `docs/PORTFOLIO.md`: summary, CV bullets with `[MEASURE: ...]` placeholders, change tracking challenge, spoken explanation, interview questions, limitations
-- [ ] 10.7 GitHub description, topics and pinned repo
-- [ ] Phase report done
+- [ ] 10.7 GitHub description and topics set. Pinning the repository on the profile is a manual UI step and is not done.
+- [x] Phase report done
 
 ## 8. After the build
 
-- [ ] Real screenshots added to the README
-- [ ] Any quoted number measured, with the command recorded
+- [x] Real screenshots added to the README
+- [x] Any quoted number measured, with the command recorded
 - [ ] Every claim in `docs/PORTFOLIO.md` checked before it goes on a CV
 - [ ] Repo pinned on the GitHub profile
