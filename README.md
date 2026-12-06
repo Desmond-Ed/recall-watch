@@ -261,7 +261,7 @@ history.
 The public demo is live at https://desmond-ed.github.io/recall-watch/. It uses
 the same sync pipeline, then exports the database to static JSON so it can be
 hosted on GitHub Pages for free. The deployed snapshot was generated on
-2026-12-05 with 18,201 records and a latest report date of 2026-11-25.
+2026-12-06 with 18,201 records and a latest report date of 2026-11-25.
 
 From the `api` directory, after the database is populated:
 
