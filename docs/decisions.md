@@ -299,4 +299,85 @@ Entries use this format:
 - **Alternatives:** Change the Pages setting again or add a new deployment workflow.
 - **Verification:** Manual workflow run [47581650170](https://github.com/Desmond-Ed/recall-watch/actions/runs/47581650170) succeeded. The deployed page returned HTTP 200.
 
+- **Date:** 2026-12-06
+- **Decision:** Record the Phase 7 defend-it answer and publish the live demo link, snapshot date and record count in `README.md`.
+- **Reason:** The demo reuses the sync pipeline because the public snapshot should come from the same openFDA records and the same mapping as the local database. A hand-made file would drift from the API and would not show that the sync works. Running migrate, sync, snapshot, build and deploy in one workflow means the demo is produced by the tested code and fails loudly if one step breaks. On 2026-12-06 the deployed `meta.json` returned `generatedAt` 2026-12-05T23:18:41.959Z, `recordCount` 18201 and `latestReportDate` 2026-11-25, and the page returned HTTP 200, so the README now states those facts and the live URL.
+- **Alternatives:** Commit a hand-made snapshot; describe the demo as live before checking it; leave the README saying it is not deployed.
+- **Measurement command:** `Invoke-WebRequest https://desmond-ed.github.io/recall-watch/` and `Invoke-WebRequest https://desmond-ed.github.io/recall-watch/snapshot/meta.json` from PowerShell.
 
+
+
+- **Date:** 2026-12-06
+- **Decision:** Track changes with `recalls.first_seen_at`, a `recall_changes` table and a `watchlist` table in migration `0003`. `first_seen_at` is a `timestamptz` column with a `now()` default and is not part of the upsert update list, so re-syncing a recall keeps its first sighting time. `recall_changes` stores `changed_at` plus before and after values for `status`, `classification` and `termination_date`, with a check that at least one of those fields differs. `watchlist` has a unique `(client_id, drug_term)` key and index `watchlist_client_id_drug_term_key`.
+- **Reason:** A timestamp on the recall is enough to answer "is this new to this client" without a per-client seen table. Keeping `first_seen_at` out of the upsert means a later sync cannot make an old recall look new. One change row per event keeps the updated alert simple to read and avoids a column-per-field history table. The local development database had 18,201 recalls when the migration was applied on 2026-12-06, and `0002` was also pending, so both migrations ran then.
+- **Alternatives:** Store new alerts per client; overwrite a single changed flag on the recall; use one table per changed field.
+- **Tests:** `tests/recalls/changes.test.ts` and `tests/integration/migrations.test.ts`.
+
+- **Date:** 2026-12-06
+- **Decision:** Require an `X-Client-Id` header on watch list routes and return `400 CLIENT_ID_REQUIRED` when it is missing or invalid, not `401`. Accept 8 to 128 characters matching `^[A-Za-z0-9._:-]+$`.
+- **Reason:** The header is an anonymous browser id, not a credential. There is no login and no token to be unauthorized, so `401` would suggest an authentication system that does not exist. `400` says the request is missing a required identifier. The README states clearly that anyone who sends the same id can read that watch list, so it is not authentication.
+- **Alternatives:** Return `401`; use a cookie; add accounts in this phase.
+
+- **Date:** 2026-12-06
+- **Decision:** Normalise watch terms with `trim().toLowerCase()`, make add idempotent (`201` on create, `200` when present), return `204` on delete even when the term was absent, and cap each client at 50 terms with `409 WATCHLIST_LIMIT_REACHED`. Return at most 100 new and 100 updated alerts.
+- **Reason:** Case and whitespace differences should not create duplicate watches, and a repeated add should not be an error. A delete that finds nothing is already in the desired state. The limit keeps one anonymous id from filling the table, and the alert limit keeps the response bounded without pagination in this phase.
+- **Alternatives:** Reject duplicate adds with `409`; return `404` on missing delete; paginate alerts now.
+
+- **Date:** 2026-12-06
+- **Decision:** Define a new alert as a matching recall with `first_seen_at > watchlist.last_seen_at` and an updated alert as a matching `recall_changes` row with `changed_at > watchlist.last_seen_at`. Adding a term sets `last_seen_at = now()`, so older recalls are not reported as new. Marking seen updates one term when `drugTerm` is sent and all terms otherwise.
+- **Reason:** Both alert types compare two timestamps that already exist, so the queries are small and do not need a per-client alert queue. Setting `last_seen_at` on add prevents a backfill of thousands of old recalls from becoming "new". The same timestamp rule means a change that happened before the user added the term is not shown.
+- **Alternatives:** Store alert rows per client; use a boolean per recall; compare against `created_at` instead of a seen time.
+- **Verification:** The alerts SQL was written by hand and run against the local 18,201-row database on 2026-12-06. With `last_seen_at` set to 2025-01-01, the hand-written new-alert query returned 60 semaglutide matches. A manual `recall_changes` row for `D-0018-2027` was returned by the hand-written updated-alert query with `status_before` Ongoing and `status_after` ManualCheckStatus. The transaction was rolled back. This is one local check on one dataset, not a general claim.
+
+- **Date:** 2026-12-06
+- **Decision:** In the web app, generate an anonymous client id in the browser and store it in `localStorage` under `recall-watch.client-id`. Send it as `X-Client-Id` only on watch list calls. In demo mode, store the watch list in `localStorage` under `recall-watch.watchlist.v1` and return empty alerts.
+- **Reason:** The read endpoints stay unchanged and the existing HTTP adapter tests still see only the `Accept` header. Keeping the id out of read calls means search and detail caching are not tied to a browser id. The static demo has no change history, so returning empty alerts is honest instead of inventing changes.
+- **Alternatives:** Send the id on every request; store the watch list on a server in demo mode; fake alert data in the demo.
+
+- **Date:** 2026-12-06
+- **Decision:** Put the watch list in a `WatchlistPanel` on the search view and reuse the existing `RecallDataSource` seam. The panel lists terms, adds and removes them, shows new and updated alerts with links to the recall detail, and has a mark-seen button.
+- **Reason:** The same interface keeps the HTTP and static adapters interchangeable and lets component tests use the fake data source without a network. The panel is separate from the results list, so a watch list error does not replace the search results. Buttons that open a recall include the recall number in their accessible name so alerts are easy to distinguish and test.
+- **Alternatives:** Add a separate watch list page and router; call `fetch` inside the panel; put the watch list inside each result card.
+
+- **Date:** 2026-12-06
+- **Decision:** Add `helmet`, CORS with an `ALLOWED_ORIGINS` allowlist and an `express.json` body size limit in Phase 9. `ALLOWED_ORIGINS` is a comma separated list and defaults to empty, which allows no cross-origin calls. `JSON_BODY_LIMIT` defaults to `32kb`. A larger body returns `413 PAYLOAD_TOO_LARGE` in the standard error shape.
+- **Reason:** The API had no security headers, no explicit CORS policy and no body size limit. An empty allowlist is safer than a wildcard because the Vite dev proxy already makes local calls same-origin, so local development needs no CORS entry. A small default body limit is enough for the watch list payloads and rejects oversized input early. The 413 handler keeps the existing `{ error: { code, message } }` contract.
+- **Alternatives:** Allow every origin by default; rely on a proxy for body limits; return the body parser default HTML error.
+- **Tests:** `tests/app.test.ts` checks the helmet headers, allowed and denied origins, preflight, and the 413 response.
+
+- **Date:** 2026-12-06
+- **Decision:** Generate a request id with `crypto.randomUUID()` in pino-http, send it as `X-Request-Id`, and include it in the request log serializer.
+- **Reason:** A request id ties a user report to one log line without logging headers, cookies or the client id. The server generates the id instead of trusting an incoming header, so a client cannot inject log text. The response serializer only keeps the status code and the request serializer only keeps the id, method and path.
+- **Alternatives:** Trust an incoming `X-Request-Id`; use a counter; log the full request headers.
+- **Tests:** `tests/app.test.ts` checks the header format, uniqueness and presence in the captured log.
+
+- **Date:** 2026-12-06
+- **Decision:** Rate limit watch list writes per `X-Client-Id` with `express-rate-limit`. The default is 60 writes per 60000 ms. The window and limit come from `WRITE_RATE_LIMIT_WINDOW_MS` and `WRITE_RATE_LIMIT_MAX`. A limited client gets `429 RATE_LIMITED`. Reads are not limited.
+- **Reason:** The write routes are the only routes that change stored state, and the watch list is already keyed by client id, so the same key is the natural rate limit key. The limiter runs after `requireClientId`, so it cannot be bypassed by leaving the header out. The store is in memory, which is honest for one process and is noted in `docs/architecture.md` as a multi-instance gap.
+- **Alternatives:** Limit by IP only; limit every route; skip write limits in this phase.
+- **Tests:** `tests/app.test.ts` checks the third write, the per-client separation, and that reads still work.
+
+- **Date:** 2026-12-06
+- **Decision:** Extract graceful shutdown into `createShutdownHandler` and wire it to `SIGTERM` and `SIGINT` in `server.ts`. The handler closes the HTTP server, calls `closePool`, and exits 0. A second signal is ignored. `SHUTDOWN_TIMEOUT_MS` defaults to 10000 and forces exit 1 if the close does not finish.
+- **Reason:** The server had no shutdown path, so a restart could leave connections or the pool open. A small tested function is easier to defend than signal logic with no test. It also keeps `server.ts` short and lets the handler be tested with fake server and pool objects.
+- **Alternatives:** Call `process.exit` in the signal handler; rely on the process manager; test by sending real signals.
+- **Tests:** `tests/shutdown.test.ts` covers the close sequence, repeated signals and a failed pool close.
+- **Limitation:** The manual Windows run did not show the graceful log lines because Windows does not deliver `SIGTERM` the same way as POSIX. The handler itself is covered by unit tests and will run on the Linux CI host.
+
+- **Date:** 2026-12-06
+- **Decision:** Redact `DATABASE_URL`, its password and `OPENFDA_API_KEY` in the logger. The error serializer rewrites those values in messages and stacks, and the log formatter rewrites them in string and plain object fields.
+- **Reason:** Error messages can include a connection string, and a future log call could include a secret by accident. Keeping the redaction in the logger means callers do not need to remember to sanitise every error. Request logs already leave out headers and cookies.
+- **Alternatives:** Redact every `err.message`; rely on callers to sanitise; turn off error logging.
+- **Tests:** `tests/logger.test.ts` and the secret case in `tests/app.test.ts` check logs and responses.
+
+- **Date:** 2026-12-06
+- **Decision:** Run `npm audit` in both packages and record the result. The `api` audit found 2 vulnerabilities (1 low, 1 critical) in transitive `cross-spawn` and `minimatch`. `npm audit fix` updated 2 packages and a second audit found 0 vulnerabilities. The `web` audit found 0 vulnerabilities.
+- **Reason:** The critical advisory was a Windows command injection path in `cross-spawn`, a transitive development dependency. A non-forcing `npm audit fix` was enough, so no major version change was needed. Recording the before and after result keeps the claim tied to a command and a date.
+- **Alternatives:** Leave the advisories unreported; force a major upgrade; ignore development dependencies.
+- **Measurement commands:** `npm audit --json`, `npm audit fix`, and `npm audit` in `api` on 2026-12-06. `npm audit --json` in `web` on the same date.
+
+- **Date:** 2026-12-06
+- **Decision:** Complete the Phase 9 defend-it by writing the request id middleware by hand and checking the hardening behaviour against a real server process on port 3100.
+- **Reason:** The manual run showed `health status 200`, a UUID `x-request-id` that also appeared in the request log, `x-content-type-options: nosniff`, `referrer-policy: no-referrer`, `delete 1 status 204`, `delete 2 status 429` with `RATE_LIMITED`, `large body status 413` with `PAYLOAD_TOO_LARGE`, an allowed origin header for `https://app.example`, no allow origin header for `https://evil.example`, and preflight status 204 with the allowed origin. The server was started with `ALLOWED_ORIGINS=https://app.example`, `JSON_BODY_LIMIT=1kb` and `WRITE_RATE_LIMIT_MAX=1`. These are single local results on 2026-12-06, not a general performance or security claim.
+- **Alternatives:** Rely only on the automated tests; check headers without a real server.
+- **Measurement command:** `npx tsx phase9-check.mts` from `api`, which spawned `node --import tsx src/server.ts` on port 3100, made the requests and closed the process.

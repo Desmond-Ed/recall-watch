@@ -4,6 +4,8 @@
 
 A drug recall tracker built on the free openFDA drug enforcement data.
 
+Live demo (static snapshot): https://desmond-ed.github.io/recall-watch/
+
 **Work in progress.** This project is being built in phases. Features that are
 not yet implemented will be documented as such.
 
@@ -48,8 +50,8 @@ The sync pages through openFDA with the Link header and `search_after`, and it
 upserts by `recall_number`. Running it again is safe and does not duplicate
 rows. Records with an empty `recall_number` are skipped and counted. Records
 that fail per-record validation are rejected and counted in
-`sync_runs.rejected_count`. A scheduled refresh workflow is defined in
-`.github/workflows/refresh.yml` but has not run yet.
+`sync_runs.rejected_count`. The scheduled refresh workflow in
+`.github/workflows/refresh.yml` runs every Monday and has deployed the demo.
 
 Apply migrations to the test database and run the integration tests:
 
@@ -76,8 +78,7 @@ Start the API after the database is running and the schema is applied:
 npm run dev
 ```
 
-The server reads `PORT` and `DATABASE_URL` from `.env`. Routes implemented so
-far:
+The server reads `PORT` and `DATABASE_URL` from `.env`. Read routes:
 
 - `GET /health` checks the database and returns `200` when it is up or `503`
   with `status: "degraded"` when it is down.
@@ -108,7 +109,63 @@ The API contract is in `docs/openapi.yaml`. Lint it with the free Redocly CLI:
 npm run openapi:lint
 ```
 
-The API is read only in this phase. The watch list is not implemented yet.
+## Watch list API
+
+The watch list routes require an `X-Client-Id` header. The value is an
+anonymous browser id, not an account or a login. It only separates one browser
+from another. Anyone who sends the same id can read that watch list, so it is
+not authentication. Accounts with JWTs are planned for v2.
+
+- `GET /watchlist` lists the watched terms for the client.
+- `POST /watchlist` with `{ "drugTerm": "semaglutide" }` adds a term. It
+  returns `201` when the term is new and `200` when it already exists.
+- `DELETE /watchlist/:drugTerm` removes a term and returns `204` even when the
+  term was not on the list.
+- `GET /watchlist/alerts` returns new recalls and changed recalls since the
+  client's `last_seen_at`.
+- `POST /watchlist/alerts/seen` marks all alerts as seen. Send
+  `{ "drugTerm": "semaglutide" }` to mark one term.
+
+Terms are trimmed and compared in lower case. A client can watch at most 50
+terms. A missing client id returns `400 CLIENT_ID_REQUIRED`, and a full list
+returns `409 WATCHLIST_LIMIT_REACHED`. A recall counts as new when it was first
+seen after `last_seen_at`. A recall counts as updated when its status,
+classification or termination date changed after `last_seen_at`.
+
+Example:
+
+```bash
+curl -H "X-Client-Id: demo-client-123" http://localhost:3000/watchlist
+curl -H "X-Client-Id: demo-client-123" -H "Content-Type: application/json" \
+  -d '{"drugTerm":"semaglutide"}' http://localhost:3000/watchlist
+```
+
+## Security and hardening
+
+The API is not production ready. Phase 9 adds a basic hardening layer:
+
+- `helmet` sets standard security headers.
+- CORS only allows origins in `ALLOWED_ORIGINS`. The default is an empty list,
+  so no cross-origin calls are allowed.
+- JSON bodies are limited by `JSON_BODY_LIMIT` (default `32kb`) and return
+  `413 PAYLOAD_TOO_LARGE` when they are too big.
+- Every response has an `X-Request-Id` header that also appears in the request
+  log.
+- Watch list writes are rate limited per client id with
+  `WRITE_RATE_LIMIT_WINDOW_MS` and `WRITE_RATE_LIMIT_MAX`. A limited client gets
+  `429 RATE_LIMITED`.
+- The logger redacts `DATABASE_URL`, its password and `OPENFDA_API_KEY` from
+  error logs.
+- `SIGTERM` and `SIGINT` start a graceful shutdown that stops new connections,
+  closes the database pool and exits. `SHUTDOWN_TIMEOUT_MS` limits the wait.
+
+`docs/architecture.md` lists what is covered and what is not covered, including
+accounts, TLS and multi-instance rate limiting. The anonymous watch list id is
+not authentication.
+
+`npm audit` was run on 2026-12-06. `api` reported 0 vulnerabilities after
+`npm audit fix` updated two transitive packages. `web` reported 0
+vulnerabilities.
 
 ## Web dashboard
 
@@ -126,9 +183,14 @@ Open the printed local URL (default `http://localhost:5173`). The dashboard has:
 - a search form with drug, classification, status and report date filters
 - paginated results with loading, empty and error states, and a retry button
 - a recall detail view and a per drug summary view
+- a watch list that adds, removes and marks alerts as seen
 - the medical safety disclaimer in the footer
 
-Set `VITE_API_BASE_URL` in the repository root `.env` only to call a different API base URL. The API does not send CORS headers yet, so the Vite dev proxy is what makes the browser calls work locally.
+The browser generates an anonymous client id and stores it in `localStorage`
+under `recall-watch.client-id`. The HTTP adapter sends that value as
+`X-Client-Id` on watch list requests only. This id is not a login.
+
+Set `VITE_API_BASE_URL` in the repository root `.env` only to call a different API base URL. The Vite dev proxy keeps local calls same-origin. If the browser calls the API from a different origin, add that origin to `ALLOWED_ORIGINS` in the root `.env`.
 
 Verify the web app:
 
@@ -140,15 +202,19 @@ npm test
 npm run build
 ```
 
-The dashboard is not deployed yet. The snapshot demo workflow is defined, but
-GitHub Pages has not been enabled and the workflow has not run. The watch list
-is not implemented yet.
+A static snapshot of the dashboard is deployed at
+https://desmond-ed.github.io/recall-watch/. It is the demo build described
+below, not the live API. In the demo the watch list is stored in browser
+`localStorage` under `recall-watch.watchlist.v1`. Adding and removing terms
+works, but alerts are always empty because a static snapshot has no change
+history.
 
 ## Snapshot demo
 
-The public demo is planned to use the same sync pipeline, then export the
-database to static JSON so it can be hosted on GitHub Pages for free. It is not
-live yet.
+The public demo is live at https://desmond-ed.github.io/recall-watch/. It uses
+the same sync pipeline, then exports the database to static JSON so it can be
+hosted on GitHub Pages for free. The deployed snapshot was generated on
+2026-12-05 with 18,201 records and a latest report date of 2026-11-25.
 
 From the `api` directory, after the database is populated:
 
@@ -176,9 +242,8 @@ it.
 The scheduled job in `.github/workflows/refresh.yml` runs every Monday at 06:00
 UTC and can also be started manually. It starts PostgreSQL, applies migrations,
 syncs openFDA, writes the snapshot, builds the demo and deploys GitHub Pages.
-To enable Pages, open the repository on GitHub, go to Settings, then Pages, and
-set Build and deployment to Source: GitHub Actions. Until that is done and the
-workflow runs successfully, no live link is recorded here.
+GitHub Pages is enabled with Source: GitHub Actions, and the workflow has
+deployed the site successfully.
 
 ## Disclaimer
 

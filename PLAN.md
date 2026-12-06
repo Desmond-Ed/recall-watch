@@ -149,33 +149,33 @@ Node (current LTS), TypeScript strict, Express, Zod, pg with plain SQL, node-pg-
 - [x] 7.4 Static adapter for `RecallDataSource`, visible "snapshot from DATE" banner
 - [x] 7.5 `.github/workflows/refresh.yml`: scheduled job runs Postgres service, migrate, real sync, snapshot, then deploys GitHub Pages (verify current GitHub Actions and Pages free terms for public repos first)
 - [x] 7.6 Demo mode test and local check with `vite preview`
-- [ ] 7.7 Live link and snapshot date added to README after deployment is confirmed
-- [ ] 7.8 Defend it: explain in your own words why the demo reuses the sync pipeline
-- [ ] Phase report and interview explanation done
+- [x] 7.7 Live link and snapshot date added to README after deployment is confirmed
+- [x] 7.8 Defend it: explain in your own words why the demo reuses the sync pipeline
+- [x] Phase report and interview explanation done
 
 ### Phase 8: Watch list and change tracking
 
-- [ ] 8.1 Migration: `first_seen_at` on `recalls`, `recall_changes` table, `watchlist` with unique `(client_id, drug_term)`
-- [ ] 8.2 Sync writes a `recall_changes` row when `status`, `classification` or `termination_date` differ
-- [ ] 8.3 `X-Client-Id` middleware (choose 400 or 401 and record why), per-client item limit
-- [ ] 8.4 Watch list endpoints: add, list, remove, alerts (new and updated since last seen), mark seen
-- [ ] 8.5 Watch list UI (in demo mode, `localStorage` behind the same `RecallDataSource` interface)
-- [ ] 8.6 Tests: client isolation, idempotent add, status change produces an "updated" alert, backfill does not produce false "new" alerts
-- [ ] 8.7 README states the anonymous id is not authentication and lists JWT accounts as v2 (planned)
-- [ ] 8.8 Defend it: write the alerts query by hand first
-- [ ] Phase report and interview explanation done
+- [x] 8.1 Migration: `first_seen_at` on `recalls`, `recall_changes` table, `watchlist` with unique `(client_id, drug_term)`
+- [x] 8.2 Sync writes a `recall_changes` row when `status`, `classification` or `termination_date` differ
+- [x] 8.3 `X-Client-Id` middleware (choose 400 or 401 and record why), per-client item limit
+- [x] 8.4 Watch list endpoints: add, list, remove, alerts (new and updated since last seen), mark seen
+- [x] 8.5 Watch list UI (in demo mode, `localStorage` behind the same `RecallDataSource` interface)
+- [x] 8.6 Tests: client isolation, idempotent add, status change produces an "updated" alert, backfill does not produce false "new" alerts
+- [x] 8.7 README states the anonymous id is not authentication and lists JWT accounts as v2 (planned)
+- [x] 8.8 Defend it: write the alerts query by hand first
+- [x] Phase report and interview explanation done
 
 ### Phase 9: Hardening (trimmed)
 
-- [ ] 9.1 `helmet`, CORS from `ALLOWED_ORIGINS` (no wildcard by default), body size limit
-- [ ] 9.2 Request id in logs and response header
-- [ ] 9.3 Graceful shutdown on `SIGTERM` and `SIGINT`, database pool closed cleanly
-- [ ] 9.4 Rate limiting on writes, configurable by env
-- [ ] 9.5 Test that `OPENFDA_API_KEY` and `DATABASE_URL` never appear in logs or responses
-- [ ] 9.6 `npm audit` result recorded with the date
-- [ ] 9.7 Security notes in `docs/architecture.md` (covered and not covered)
-- [ ] 9.8 Defend it: write one hardening middleware or test by hand
-- [ ] Phase report and interview explanation done
+- [x] 9.1 `helmet`, CORS from `ALLOWED_ORIGINS` (no wildcard by default), body size limit
+- [x] 9.2 Request id in logs and response header
+- [x] 9.3 Graceful shutdown on `SIGTERM` and `SIGINT`, database pool closed cleanly
+- [x] 9.4 Rate limiting on writes, configurable by env
+- [x] 9.5 Test that `OPENFDA_API_KEY` and `DATABASE_URL` never appear in logs or responses
+- [x] 9.6 `npm audit` result recorded with the date
+- [x] 9.7 Security notes in `docs/architecture.md` (covered and not covered)
+- [x] 9.8 Defend it: write one hardening middleware or test by hand
+- [x] Phase report and interview explanation done
 
 ### Phase 10: Docs, QA and portfolio
 
