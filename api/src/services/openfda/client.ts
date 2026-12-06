@@ -208,6 +208,16 @@ function safeJsonParse(value: string): unknown {
   }
 }
 
+function isRedirectError(error: unknown): boolean {
+  if (!(error instanceof TypeError)) {
+    return false;
+  }
+  const message = error.message.toLowerCase();
+  const cause =
+    'cause' in error && error.cause !== undefined ? String(error.cause).toLowerCase() : '';
+  return message.includes('redirect') || cause.includes('redirect');
+}
+
 function toOpenFdaError(error: unknown): OpenFdaError {
   if (error instanceof OpenFdaError) {
     return error;
@@ -218,13 +228,19 @@ function toOpenFdaError(error: unknown): OpenFdaError {
       retryable: true,
     });
   }
+  if (isRedirectError(error)) {
+    return new OpenFdaError('openFDA request was unexpectedly redirected', {
+      code: 'UNEXPECTED_REDIRECT',
+      retryable: false,
+    });
+  }
   return new OpenFdaError('openFDA network request failed', {
     code: 'NETWORK_ERROR',
     retryable: true,
   });
 }
 
-function assertAllowedNextUrl(nextUrl: string): URL {
+function assertAllowedNextUrl(nextUrl: string, baseUrl: URL): URL {
   let url: URL;
   try {
     url = new URL(nextUrl);
@@ -234,11 +250,14 @@ function assertAllowedNextUrl(nextUrl: string): URL {
       retryable: false,
     });
   }
-  if (url.protocol !== 'https:' || url.host !== 'api.fda.gov') {
-    throw new OpenFdaError('openFDA next page URL must use https and host api.fda.gov', {
-      code: 'INVALID_NEXT_URL',
-      retryable: false,
-    });
+  if (url.protocol !== 'https:' || url.host !== baseUrl.host || url.pathname !== baseUrl.pathname) {
+    throw new OpenFdaError(
+      `openFDA next page URL must use https and match ${baseUrl.host}${baseUrl.pathname}`,
+      {
+        code: 'INVALID_NEXT_URL',
+        retryable: false,
+      },
+    );
   }
   return url;
 }
@@ -268,6 +287,7 @@ export function createOpenFdaClient(options: OpenFdaClientOptions = {}): OpenFda
     timeoutMs = DEFAULT_TIMEOUT_MS,
     maxAttempts = DEFAULT_MAX_ATTEMPTS,
   } = options;
+  const parsedBaseUrl = new URL(baseUrl);
 
   async function parsePage(response: Response): Promise<RecallsPage> {
     const body = await response.text();
@@ -311,7 +331,10 @@ export function createOpenFdaClient(options: OpenFdaClientOptions = {}): OpenFda
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       let retryAfterMs: number | null = null;
       try {
-        const response = await fetchFn(url, { signal: AbortSignal.timeout(timeoutMs) });
+        const response = await fetchFn(url, {
+          signal: AbortSignal.timeout(timeoutMs),
+          redirect: 'error',
+        });
 
         if (response.status === 404) {
           return await parseNotFound(response);
@@ -383,7 +406,7 @@ export function createOpenFdaClient(options: OpenFdaClientOptions = {}): OpenFda
   }
 
   async function fetchNextPage(nextUrl: string): Promise<RecallsPage> {
-    const url = addApiKeyFirst(assertAllowedNextUrl(nextUrl), apiKey);
+    const url = addApiKeyFirst(assertAllowedNextUrl(nextUrl, parsedBaseUrl), apiKey);
     return requestPage(url);
   }
 

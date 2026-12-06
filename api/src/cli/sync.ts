@@ -3,6 +3,7 @@ import { getRequiredDatabaseUrl, loadScriptConfig } from '../config.js';
 import { closePool, createPool } from '../db/pool.js';
 import { loadRepoEnv } from '../env.js';
 import { sanitizeErrorMessage } from '../errors.js';
+import { collectSecrets } from '../lib/secrets.js';
 import { createLogger } from '../logger.js';
 import { createPostgresSyncStore } from '../recalls/postgresSyncStore.js';
 import { createOpenFdaClient } from '../services/openfda/client.js';
@@ -25,7 +26,11 @@ try {
 
   const config = loadScriptConfig();
   const databaseUrl = getRequiredDatabaseUrl(config, 'DATABASE_URL');
-  redactValues = [databaseUrl, config.OPENFDA_API_KEY ?? ''];
+  redactValues = collectSecrets({
+    databaseUrl,
+    testDatabaseUrl: config.TEST_DATABASE_URL,
+    openFdaApiKey: config.OPENFDA_API_KEY,
+  });
   const logger = createLogger(config);
 
   const max = values.max === undefined ? undefined : Number(values.max);

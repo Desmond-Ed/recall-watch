@@ -406,7 +406,7 @@ describe('openFDA Link header handling', () => {
     expect(pageWithoutLink.nextUrl).toBeNull();
   });
 
-  it('rejects non-https URLs and hosts other than api.fda.gov', async () => {
+  it('rejects non-https URLs, wrong hosts and wrong paths in Link headers', async () => {
     const { fetchFn, calls } = sequenceFetch([fixtureResponse]);
     const client = createOpenFdaClient({ fetchFn });
 
@@ -415,6 +415,7 @@ describe('openFDA Link header handling', () => {
       'https://evil.example/drug/enforcement.json?limit=1',
       'https://api.fda.gov.evil.example/drug/enforcement.json?limit=1',
       'https://api.fda.gov:8443/drug/enforcement.json?limit=1',
+      'https://api.fda.gov/drug/event.json?limit=1',
       'not a url',
     ]) {
       await expect(client.fetchNextPage(nextUrl)).rejects.toMatchObject({
@@ -423,6 +424,22 @@ describe('openFDA Link header handling', () => {
     }
 
     expect(calls).toHaveLength(0);
+  });
+
+  it('disables HTTP redirects and treats redirect errors as non-retryable', async () => {
+    const seenInits: Array<RequestInit | undefined> = [];
+    const fetchFn: FetchFn = async (_input, init) => {
+      seenInits.push(init);
+      throw new TypeError('fetch failed', { cause: new Error('unexpected redirect') });
+    };
+    const client = createOpenFdaClient({ fetchFn, maxAttempts: 3 });
+
+    const error = await expectOpenFdaError(client.fetchRecallsPage({ limit: 1 }));
+
+    expect(seenInits).toHaveLength(1);
+    expect(seenInits[0]?.redirect).toBe('error');
+    expect(error.code).toBe('UNEXPECTED_REDIRECT');
+    expect(error.retryable).toBe(false);
   });
 
   it('adds api_key first when following a next URL and does not duplicate an existing key', async () => {

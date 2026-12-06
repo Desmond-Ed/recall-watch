@@ -2,6 +2,7 @@ import { getRequiredDatabaseUrl, loadScriptConfig } from '../config.js';
 import { runMigrations, type MigrationDirection } from '../db/migrate.js';
 import { loadRepoEnv } from '../env.js';
 import { sanitizeErrorMessage } from '../errors.js';
+import { collectSecrets } from '../lib/secrets.js';
 
 loadRepoEnv();
 
@@ -24,6 +25,15 @@ try {
   await runMigrations(databaseUrl, direction, count);
   console.log(`Migrations ${direction} completed for ${databaseKey}.`);
 } catch (error) {
-  console.error(sanitizeErrorMessage(error, [config[databaseKey] ?? '']));
+  console.error(
+    sanitizeErrorMessage(
+      error,
+      collectSecrets({
+        databaseUrl: config.DATABASE_URL,
+        testDatabaseUrl: config.TEST_DATABASE_URL,
+        openFdaApiKey: config.OPENFDA_API_KEY,
+      }),
+    ),
+  );
   process.exitCode = 1;
 }
