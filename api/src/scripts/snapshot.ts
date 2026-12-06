@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getRequiredDatabaseUrl, loadScriptConfig } from '../config.js';
@@ -6,35 +6,64 @@ import { closePool, createPool } from '../db/pool.js';
 import { loadRepoEnv } from '../env.js';
 import { sanitizeErrorMessage } from '../errors.js';
 import { collectSecrets } from '../lib/secrets.js';
-import { listAllRecallDetails } from '../recalls/queries.js';
-import { buildSnapshotMeta, toSnapshotRecord } from '../recalls/snapshot.js';
+import { listAllSnapshotRows } from '../recalls/queries.js';
+import { buildSnapshotExport } from '../recalls/snapshot.js';
 
 loadRepoEnv();
 
+async function writeFileAtomic(targetPath: string, content: string): Promise<number> {
+  const tempPath = `${targetPath}.tmp`;
+  await writeFile(tempPath, content);
+  await rename(tempPath, targetPath);
+  return Buffer.byteLength(content);
+}
+
 const config = loadScriptConfig();
 const outputDir = fileURLToPath(new URL('../../../web/public/snapshot/', import.meta.url));
+const detailsDir = resolve(outputDir, 'details');
 
 try {
   const databaseUrl = getRequiredDatabaseUrl(config, 'DATABASE_URL');
   const pool = createPool(databaseUrl);
-  const rows = await listAllRecallDetails(pool);
-  const records = rows.map(toSnapshotRecord);
-  const meta = buildSnapshotMeta(records, new Date().toISOString());
+  const rows = await listAllSnapshotRows(pool);
+  const { index, detailsByBucket, meta } = buildSnapshotExport(rows, new Date().toISOString());
 
-  await mkdir(outputDir, { recursive: true });
+  await mkdir(detailsDir, { recursive: true });
 
-  const recallsJson = JSON.stringify(records);
-  const metaJson = `${JSON.stringify(meta, null, 2)}\n`;
-  await writeFile(resolve(outputDir, 'recalls.json'), recallsJson);
-  await writeFile(resolve(outputDir, 'meta.json'), metaJson);
+  let detailsTotalBytes = 0;
+  const activeDetailFiles = new Set<string>();
+  for (const bucket of meta.detailBuckets) {
+    const fileName = `${bucket}.json`;
+    activeDetailFiles.add(fileName);
+    const json = JSON.stringify(detailsByBucket[bucket]);
+    detailsTotalBytes += await writeFileAtomic(resolve(detailsDir, fileName), json);
+  }
+
+  for (const existing of await readdir(detailsDir)) {
+    if (!activeDetailFiles.has(existing)) {
+      await rm(resolve(detailsDir, existing), { force: true });
+    }
+  }
+  await rm(resolve(outputDir, 'recalls.json'), { force: true });
+
+  const recallsIndexBytes = await writeFileAtomic(
+    resolve(outputDir, 'recalls-index.json'),
+    JSON.stringify(index),
+  );
+  const metaBytes = await writeFileAtomic(
+    resolve(outputDir, 'meta.json'),
+    `${JSON.stringify(meta, null, 2)}\n`,
+  );
 
   console.log(
     JSON.stringify(
       {
         ...meta,
         outputDir,
-        recallsBytes: Buffer.byteLength(recallsJson),
-        metaBytes: Buffer.byteLength(metaJson),
+        recallsIndexBytes,
+        detailsTotalBytes,
+        detailBucketCount: meta.detailBuckets.length,
+        metaBytes,
       },
       null,
       2,
