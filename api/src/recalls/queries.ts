@@ -96,7 +96,8 @@ export function escapeLikePattern(value: string): string {
 }
 
 export function drugSearchPattern(drug: string): string {
-  return `%${escapeLikePattern(drug.trim().toLowerCase())}%`;
+  const normalized = drug.trim().toLowerCase().replace(/\s+/g, ' ');
+  return `%${escapeLikePattern(normalized)}%`;
 }
 
 interface FilterClause {

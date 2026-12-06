@@ -14,8 +14,9 @@ describe('escapeLikePattern', () => {
 });
 
 describe('drugSearchPattern', () => {
-  it('trims, lowercases and wraps the term in wildcards', () => {
+  it('trims, lowercases, collapses internal spaces and wraps the term in wildcards', () => {
     expect(drugSearchPattern('  Advil ')).toBe('%advil%');
+    expect(drugSearchPattern('  Novo   Nordisk\tInc ')).toBe('%novo nordisk inc%');
   });
 
   it('keeps escaped wildcards literal inside the pattern', () => {

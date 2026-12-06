@@ -1,38 +1,18 @@
+import { fdaDateToIso } from '../lib/dates.js';
 import type { OpenFdaRecall } from '../services/openfda/types.js';
 import type { RecallRow } from './types.js';
 
-const FDA_DATE_PATTERN = /^\d{8}$/;
+export { fdaDateToIso };
 
 export type RecallMapping =
   { ok: true; row: RecallRow } | { ok: false; reason: 'missing_recall_number' };
-
-export function fdaDateToIso(value: string | null | undefined): string | null {
-  if (typeof value !== 'string') {
-    return null;
-  }
-  const trimmed = value.trim();
-  if (!FDA_DATE_PATTERN.test(trimmed)) {
-    return null;
-  }
-  const year = Number(trimmed.slice(0, 4));
-  const month = Number(trimmed.slice(4, 6));
-  const day = Number(trimmed.slice(6, 8));
-  const date = new Date(Date.UTC(year, month - 1, day));
-  if (
-    date.getUTCFullYear() !== year ||
-    date.getUTCMonth() !== month - 1 ||
-    date.getUTCDate() !== day
-  ) {
-    return null;
-  }
-  return `${trimmed.slice(0, 4)}-${trimmed.slice(4, 6)}-${trimmed.slice(6, 8)}`;
-}
 
 export function toNullableText(value: string | null | undefined): string | null {
   if (typeof value !== 'string') {
     return null;
   }
-  return value.trim() === '' ? null : value;
+  const trimmed = value.trim();
+  return trimmed === '' ? null : trimmed;
 }
 
 function readStringArray(value: unknown): string[] {

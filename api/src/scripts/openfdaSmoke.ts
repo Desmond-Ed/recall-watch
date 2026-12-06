@@ -19,14 +19,16 @@ const client = createOpenFdaClient({
   fetchFn,
 });
 
-function toFirstRecord(record: unknown): { recall_number: string; recalling_firm: string } | null {
+function toFirstRecord(
+  record: unknown,
+): { recall_number: string; recalling_firm: string | null } | null {
   const parsed = openFdaRecallSchema.safeParse(record);
   if (!parsed.success) {
     return null;
   }
   return {
     recall_number: parsed.data.recall_number,
-    recalling_firm: parsed.data.recalling_firm,
+    recalling_firm: parsed.data.recalling_firm ?? null,
   };
 }
 

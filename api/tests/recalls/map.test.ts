@@ -31,9 +31,9 @@ describe('toNullableText', () => {
     expect(toNullableText(undefined)).toBeNull();
   });
 
-  it('keeps real source text such as N/A and surrounding spaces', () => {
+  it('trims surrounding whitespace and keeps real source text such as N/A', () => {
     expect(toNullableText('N/A')).toBe('N/A');
-    expect(toNullableText(' text ')).toBe(' text ');
+    expect(toNullableText(' text ')).toBe('text');
   });
 });
 

@@ -62,4 +62,20 @@ describe('openFDA schemas', () => {
     expect(openFdaRecallSchema.safeParse(parsed.results[1]).success).toBe(true);
     expect(openFdaRecallSchema.safeParse(parsed.results[0]).success).toBe(false);
   });
+
+  it('allows missing or null optional fields while still rejecting wrong types', () => {
+    const record = structuredClone(
+      (fixture as { results: Array<Record<string, unknown>> }).results[0]!,
+    );
+    delete record.address_2;
+    delete record.postal_code;
+    record.city = null;
+    record.openfda = null;
+
+    expect(openFdaRecallSchema.safeParse(record).success).toBe(true);
+
+    expect(openFdaRecallSchema.safeParse({ ...record, status: 123 }).success).toBe(false);
+    expect(openFdaRecallSchema.safeParse({ ...record, recall_number: 42 }).success).toBe(false);
+    expect(openFdaRecallSchema.safeParse({ ...record, openfda: 'bad' }).success).toBe(false);
+  });
 });
