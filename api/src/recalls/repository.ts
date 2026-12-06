@@ -81,6 +81,111 @@ function deduplicateByRecallNumber(rows: RecallRow[]): RecallRow[] {
   return [...byNumber.values()];
 }
 
+export interface ExistingRecallState {
+  recall_number: string;
+  status: string | null;
+  classification: string | null;
+  termination_date: string | null;
+}
+
+export interface RecallChangeInput {
+  recallNumber: string;
+  statusBefore: string | null;
+  statusAfter: string | null;
+  classificationBefore: string | null;
+  classificationAfter: string | null;
+  terminationDateBefore: string | null;
+  terminationDateAfter: string | null;
+}
+
+async function fetchExistingRecallStates(
+  db: Queryable,
+  recallNumbers: string[],
+): Promise<Map<string, ExistingRecallState>> {
+  if (recallNumbers.length === 0) {
+    return new Map();
+  }
+  const result = await db.query<ExistingRecallState>(
+    `SELECT recall_number, status, classification, termination_date::text AS termination_date
+       FROM recalls
+      WHERE recall_number = ANY($1::text[])`,
+    [recallNumbers],
+  );
+  return new Map(result.rows.map((row) => [row.recall_number, row]));
+}
+
+export function buildRecallChanges(
+  rows: RecallRow[],
+  existing: Map<string, ExistingRecallState>,
+): RecallChangeInput[] {
+  const changes: RecallChangeInput[] = [];
+  for (const row of rows) {
+    const previous = existing.get(row.recallNumber);
+    if (!previous) {
+      continue;
+    }
+    if (
+      previous.status === row.status &&
+      previous.classification === row.classification &&
+      previous.termination_date === row.terminationDate
+    ) {
+      continue;
+    }
+    changes.push({
+      recallNumber: row.recallNumber,
+      statusBefore: previous.status,
+      statusAfter: row.status,
+      classificationBefore: previous.classification,
+      classificationAfter: row.classification,
+      terminationDateBefore: previous.termination_date,
+      terminationDateAfter: row.terminationDate,
+    });
+  }
+  return changes;
+}
+
+const CHANGE_INSERT_PREFIX = `INSERT INTO recall_changes (
+  recall_number,
+  status_before,
+  status_after,
+  classification_before,
+  classification_after,
+  termination_date_before,
+  termination_date_after
+) VALUES `;
+
+const CHANGE_COLUMN_COUNT = 7;
+
+async function insertRecallChanges(db: Queryable, changes: RecallChangeInput[]): Promise<void> {
+  for (let start = 0; start < changes.length; start += UPSERT_CHUNK_SIZE) {
+    const chunk = changes.slice(start, start + UPSERT_CHUNK_SIZE);
+    if (chunk.length === 0) {
+      continue;
+    }
+
+    const parameters: unknown[] = [];
+    const tuples = chunk.map((change) => {
+      const offset = parameters.length;
+      parameters.push(
+        change.recallNumber,
+        change.statusBefore,
+        change.statusAfter,
+        change.classificationBefore,
+        change.classificationAfter,
+        change.terminationDateBefore,
+        change.terminationDateAfter,
+      );
+      const placeholders = Array.from(
+        { length: CHANGE_COLUMN_COUNT },
+        (_, index) => `$${offset + index + 1}`,
+      );
+      return `(${placeholders.join(', ')})`;
+    });
+
+    await db.query(`${CHANGE_INSERT_PREFIX}${tuples.join(', ')}`, parameters);
+  }
+}
+
 export async function upsertRecalls(db: Queryable, rows: RecallRow[]): Promise<number> {
   const uniqueRows = deduplicateByRecallNumber(rows);
   let written = 0;
@@ -90,6 +195,11 @@ export async function upsertRecalls(db: Queryable, rows: RecallRow[]): Promise<n
     if (chunk.length === 0) {
       continue;
     }
+
+    const existing = await fetchExistingRecallStates(
+      db,
+      chunk.map((row) => row.recallNumber),
+    );
 
     const parameters: unknown[] = [];
     const tuples = chunk.map((row) => {
@@ -105,6 +215,8 @@ export async function upsertRecalls(db: Queryable, rows: RecallRow[]): Promise<n
       parameters,
     );
     written += result.rowCount ?? 0;
+
+    await insertRecallChanges(db, buildRecallChanges(chunk, existing));
   }
 
   return written;

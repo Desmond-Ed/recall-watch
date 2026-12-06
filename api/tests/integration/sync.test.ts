@@ -69,7 +69,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await pool.query('TRUNCATE sync_runs, recalls RESTART IDENTITY');
+  await pool.query('TRUNCATE recall_changes, watchlist, sync_runs, recalls RESTART IDENTITY');
 });
 
 afterAll(async () => {

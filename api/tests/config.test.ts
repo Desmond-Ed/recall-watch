@@ -33,6 +33,32 @@ describe('loadConfig', () => {
     const config = loadConfig({ PORT: '3000', DATABASE_URL, OPENFDA_API_KEY: 'test-key' });
     expect(config.OPENFDA_API_KEY).toBe('test-key');
   });
+
+  it('provides safe hardening defaults', () => {
+    const config = loadConfig({ PORT: '3000', DATABASE_URL });
+
+    expect(config.ALLOWED_ORIGINS).toEqual([]);
+    expect(config.JSON_BODY_LIMIT).toBe('32kb');
+    expect(config.WRITE_RATE_LIMIT_WINDOW_MS).toBe(60000);
+    expect(config.WRITE_RATE_LIMIT_MAX).toBe(60);
+    expect(config.SHUTDOWN_TIMEOUT_MS).toBe(10000);
+  });
+
+  it('parses a comma separated ALLOWED_ORIGINS list', () => {
+    const config = loadConfig({
+      PORT: '3000',
+      DATABASE_URL,
+      ALLOWED_ORIGINS: ' https://app.example , https://admin.example , ',
+    });
+
+    expect(config.ALLOWED_ORIGINS).toEqual(['https://app.example', 'https://admin.example']);
+  });
+
+  it('rejects an invalid JSON body limit', () => {
+    expect(() => loadConfig({ PORT: '3000', DATABASE_URL, JSON_BODY_LIMIT: 'a lot' })).toThrow(
+      /JSON_BODY_LIMIT/,
+    );
+  });
 });
 
 describe('loadScriptConfig', () => {

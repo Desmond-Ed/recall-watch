@@ -8,9 +8,30 @@ const scriptEnvSchema = z.object({
   OPENFDA_API_KEY: z.string().min(1).optional(),
 });
 
+const bodyLimitSchema = z
+  .string()
+  .regex(/^\d+(?:\.\d+)?(?:b|kb|mb|gb)$/i, 'Use a size such as 32kb or 1mb');
+
+const originListSchema = z
+  .string()
+  .optional()
+  .transform((value) =>
+    value
+      ? value
+          .split(',')
+          .map((item) => item.trim())
+          .filter(Boolean)
+      : [],
+  );
+
 const envSchema = scriptEnvSchema.extend({
   PORT: z.coerce.number().int().min(1).max(65535),
   DATABASE_URL: z.string().min(1),
+  ALLOWED_ORIGINS: originListSchema,
+  JSON_BODY_LIMIT: bodyLimitSchema.default('32kb'),
+  WRITE_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1).default(60000),
+  WRITE_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(60),
+  SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(1).default(10000),
 });
 
 export type ScriptConfig = z.infer<typeof scriptEnvSchema>;

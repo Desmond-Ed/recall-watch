@@ -59,36 +59,36 @@ export interface DrugSummary {
   byStatus: NamedCountRow[];
 }
 
-const LIST_COLUMNS = `
-  recall_number,
-  event_id,
-  status,
-  classification,
-  product_type,
-  recalling_firm,
-  product_description,
-  reason_for_recall,
-  distribution_pattern,
-  brand_names,
-  generic_names,
-  city,
-  state,
-  country,
-  recall_initiation_date::text AS recall_initiation_date,
-  center_classification_date::text AS center_classification_date,
-  termination_date::text AS termination_date,
-  report_date::text AS report_date,
-  updated_at
+export const RECALL_LIST_COLUMNS = `
+  recalls.recall_number,
+  recalls.event_id,
+  recalls.status,
+  recalls.classification,
+  recalls.product_type,
+  recalls.recalling_firm,
+  recalls.product_description,
+  recalls.reason_for_recall,
+  recalls.distribution_pattern,
+  recalls.brand_names,
+  recalls.generic_names,
+  recalls.city,
+  recalls.state,
+  recalls.country,
+  recalls.recall_initiation_date::text AS recall_initiation_date,
+  recalls.center_classification_date::text AS center_classification_date,
+  recalls.termination_date::text AS termination_date,
+  recalls.report_date::text AS report_date,
+  recalls.updated_at
 `;
 
-const DETAIL_COLUMNS = `${LIST_COLUMNS},
-  product_quantity,
-  code_info,
-  more_code_info,
-  initial_firm_notification,
-  voluntary_mandated,
-  openfda,
-  created_at
+const DETAIL_COLUMNS = `${RECALL_LIST_COLUMNS},
+  recalls.product_quantity,
+  recalls.code_info,
+  recalls.more_code_info,
+  recalls.initial_firm_notification,
+  recalls.voluntary_mandated,
+  recalls.openfda,
+  recalls.created_at
 `;
 
 export function escapeLikePattern(value: string): string {
@@ -140,7 +140,7 @@ export async function listRecalls(
 
   const [listResult, countResult] = await Promise.all([
     db.query<RecallListRow>(
-      `SELECT ${LIST_COLUMNS}
+      `SELECT ${RECALL_LIST_COLUMNS}
          FROM recalls
          ${where}
         ORDER BY recalls.report_date DESC NULLS LAST, recalls.recall_number ASC

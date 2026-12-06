@@ -8,7 +8,7 @@ function formatIssues(error: ZodError): string {
     .join('; ');
 }
 
-function validationError(scope: 'query' | 'params', error: ZodError): AppError {
+function validationError(scope: 'query' | 'params' | 'body', error: ZodError): AppError {
   return new AppError(
     400,
     'VALIDATION_ERROR',
@@ -40,10 +40,26 @@ export function validateParams<T extends ZodType>(schema: T): RequestHandler {
   };
 }
 
+export function validateBody<T extends ZodType>(schema: T): RequestHandler {
+  return (req, res, next) => {
+    const result = schema.safeParse(req.body);
+    if (!result.success) {
+      next(validationError('body', result.error));
+      return;
+    }
+    res.locals.validatedBody = result.data;
+    next();
+  };
+}
+
 export function getValidatedQuery<T>(res: Response): T {
   return res.locals.validatedQuery as T;
 }
 
 export function getValidatedParams<T>(res: Response): T {
   return res.locals.validatedParams as T;
+}
+
+export function getValidatedBody<T>(res: Response): T {
+  return res.locals.validatedBody as T;
 }

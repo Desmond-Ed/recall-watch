@@ -17,6 +17,8 @@ export function createTestPool(): pg.Pool {
 }
 
 export async function resetTestDatabase(pool: pg.Pool): Promise<void> {
+  await pool.query('DROP TABLE IF EXISTS watchlist');
+  await pool.query('DROP TABLE IF EXISTS recall_changes');
   await pool.query('DROP TABLE IF EXISTS sync_runs');
   await pool.query('DROP TABLE IF EXISTS recalls');
   await pool.query('DROP TABLE IF EXISTS pgmigrations');

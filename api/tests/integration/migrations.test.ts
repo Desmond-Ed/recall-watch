@@ -14,7 +14,7 @@ async function publicTables(): Promise<string[]> {
     `SELECT table_name
        FROM information_schema.tables
       WHERE table_schema = 'public'
-        AND table_name IN ('recalls', 'sync_runs')
+        AND table_name IN ('recalls', 'recall_changes', 'sync_runs', 'watchlist')
       ORDER BY table_name`,
   );
   return result.rows.map((row) => row.table_name);
@@ -33,10 +33,26 @@ describe('migrations', () => {
   it('applies the schema, rolls it back and applies it again', async () => {
     await migrateTestDatabaseUp();
 
-    expect(await publicTables()).toEqual(['recalls', 'sync_runs']);
+    expect(await publicTables()).toEqual(['recall_changes', 'recalls', 'sync_runs', 'watchlist']);
 
     const extension = await pool.query("SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm'");
     expect(extension.rowCount).toBe(1);
+
+    const recallColumns = await pool.query<{ column_name: string }>(
+      `SELECT column_name
+         FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'recalls'
+          AND column_name = 'first_seen_at'`,
+    );
+    expect(recallColumns.rows.map((row) => row.column_name)).toEqual(['first_seen_at']);
+
+    const watchlistUniques = await pool.query<{ indexname: string }>(
+      "SELECT indexname FROM pg_indexes WHERE tablename = 'watchlist' ORDER BY indexname",
+    );
+    expect(watchlistUniques.rows.map((row) => row.indexname)).toContain(
+      'watchlist_client_id_drug_term_key',
+    );
 
     const syncRunColumns = await pool.query<{ column_name: string }>(
       `SELECT column_name
@@ -63,6 +79,6 @@ describe('migrations', () => {
     expect(await publicTables()).toEqual([]);
 
     await migrateTestDatabaseUp();
-    expect(await publicTables()).toEqual(['recalls', 'sync_runs']);
+    expect(await publicTables()).toEqual(['recall_changes', 'recalls', 'sync_runs', 'watchlist']);
   });
 });

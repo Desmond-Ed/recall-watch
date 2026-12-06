@@ -25,6 +25,8 @@ tags:
     description: Drug recall search and detail
   - name: drugs
     description: Per-drug recall summaries
+  - name: watchlist
+    description: Anonymous per-browser drug watch list and alerts
 paths:
   /health:
     get:
@@ -111,6 +113,131 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '500':
           $ref: '#/components/responses/InternalError'
+  /watchlist:
+    get:
+      tags: [watchlist]
+      operationId: listWatchlist
+      summary: List watched drug terms for the client
+      parameters:
+        - $ref: '#/components/parameters/ClientIdHeader'
+      responses:
+        '200':
+          description: The client watch list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WatchlistListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [watchlist]
+      operationId: addToWatchlist
+      summary: Add a drug term to the client watch list
+      description: |
+        The term is trimmed and lowercased. Adding a term that is already
+        watched returns 200 with the existing item instead of creating a
+        duplicate.
+      parameters:
+        - $ref: '#/components/parameters/ClientIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddWatchlistRequest'
+      responses:
+        '200':
+          description: The term was already on the watch list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WatchlistItemResponse'
+        '201':
+          description: The term was added.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WatchlistItemResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /watchlist/alerts:
+    get:
+      tags: [watchlist]
+      operationId: getWatchlistAlerts
+      summary: List new and updated recalls for watched terms
+      description: |
+        A new recall has a first_seen_at later than the watch term's
+        last_seen_at. An updated recall has a recall_changes row later than the
+        watch term's last_seen_at. Adding a watch term sets last_seen_at to the
+        add time, so older stored records are not reported as new.
+      parameters:
+        - $ref: '#/components/parameters/ClientIdHeader'
+      responses:
+        '200':
+          description: New and updated recall alerts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WatchlistAlertsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /watchlist/alerts/seen:
+    post:
+      tags: [watchlist]
+      operationId: markWatchlistSeen
+      summary: Mark alerts as seen
+      description: |
+        Sets last_seen_at to now. Send an optional drugTerm to mark one term,
+        or an empty body to mark every watched term.
+      parameters:
+        - $ref: '#/components/parameters/ClientIdHeader'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MarkSeenRequest'
+      responses:
+        '204':
+          description: The watch terms were marked seen.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /watchlist/{drugTerm}:
+    delete:
+      tags: [watchlist]
+      operationId: removeFromWatchlist
+      summary: Remove a drug term from the client watch list
+      description: Removing a term that is not on the watch list is not an error.
+      parameters:
+        - $ref: '#/components/parameters/ClientIdHeader'
+        - $ref: '#/components/parameters/DrugTermPath'
+      responses:
+        '204':
+          description: The term is no longer on the watch list.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
 components:
   parameters:
     DrugQuery:
@@ -186,6 +313,28 @@ components:
         minLength: 1
         maxLength: 200
         example: Semaglutide
+    ClientIdHeader:
+      name: X-Client-Id
+      in: header
+      required: true
+      description: |
+        Anonymous per-browser identifier. It separates browsers and is not
+        authentication. A client must generate and keep its own value.
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+        pattern: '^[A-Za-z0-9._:-]+$'
+        example: 9f1c2b3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d
+    DrugTermPath:
+      name: drugTerm
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        example: semaglutide
   responses:
     BadRequest:
       description: The request parameters did not pass validation.
@@ -195,6 +344,26 @@ components:
             $ref: '#/components/schemas/Error'
     NotFound:
       description: The requested resource does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: |
+        The request conflicts with the current state, such as reaching the
+        per-client watch list limit.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    PayloadTooLarge:
+      description: The JSON request body is larger than JSON_BODY_LIMIT.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooManyRequests:
+      description: The client sent too many write requests in the rate limit window.
       content:
         application/json:
           schema:
@@ -412,6 +581,104 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/DrugSummary'
+    WatchlistItem:
+      type: object
+      required: [drugTerm, createdAt, lastSeenAt]
+      properties:
+        drugTerm:
+          type: string
+          example: semaglutide
+        createdAt:
+          type: string
+          format: date-time
+        lastSeenAt:
+          type: string
+          format: date-time
+    WatchlistListResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/WatchlistItem'
+    AddWatchlistRequest:
+      type: object
+      required: [drugTerm]
+      properties:
+        drugTerm:
+          type: string
+          minLength: 1
+          maxLength: 200
+          example: semaglutide
+    MarkSeenRequest:
+      type: object
+      properties:
+        drugTerm:
+          type: string
+          minLength: 1
+          maxLength: 200
+          example: semaglutide
+    WatchlistItemResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/WatchlistItem'
+    RecallChange:
+      type: object
+      required: [field, before, after]
+      properties:
+        field:
+          type: string
+          enum: [status, classification, terminationDate]
+        before:
+          type: string
+          nullable: true
+        after:
+          type: string
+          nullable: true
+    NewRecallAlert:
+      type: object
+      required: [drugTerm, recall]
+      properties:
+        drugTerm:
+          type: string
+        recall:
+          $ref: '#/components/schemas/RecallListItem'
+    UpdatedRecallAlert:
+      type: object
+      required: [drugTerm, changedAt, changes, recall]
+      properties:
+        drugTerm:
+          type: string
+        changedAt:
+          type: string
+          format: date-time
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/RecallChange'
+        recall:
+          $ref: '#/components/schemas/RecallListItem'
+    WatchlistAlerts:
+      type: object
+      required: [newRecalls, updatedRecalls]
+      properties:
+        newRecalls:
+          type: array
+          items:
+            $ref: '#/components/schemas/NewRecallAlert'
+        updatedRecalls:
+          type: array
+          items:
+            $ref: '#/components/schemas/UpdatedRecallAlert'
+    WatchlistAlertsResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/WatchlistAlerts'
     HealthResponse:
       type: object
       required: [status, database, uptimeSeconds, time]
