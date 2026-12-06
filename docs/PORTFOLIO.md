@@ -39,15 +39,36 @@ Measured values, with the command and date, before using a number:
 - Full sync on 2026-12-04: 18,202 fetched, 18,201 upserted, 1 skipped.
   `Measure-Command { npm run sync }` reported 28.610 seconds on the local machine.
   This is one run, not a general performance claim.
-- Stored data on 2026-12-05: 18,201 rows. `npm run snapshot` wrote
-  21,217,799 bytes of recall JSON. This is one run on that date.
-- Search query on 2026-12-05: `EXPLAIN (ANALYZE, BUFFERS)` chose a bitmap index
-  scan on `recalls_search_text_trgm_idx` with 60 matching rows, Planning Time
-  6.812 ms and Execution Time 1.479 ms for the list query.
-- Tests on 2026-12-06: `api` unit tests 113 passed, `api` integration tests 39
-  passed with `npm run test:integration`, `web` tests 31 passed.
-- Lighthouse 13.7.0 on 2026-12-06 against the deployed demo: performance 75,
-  accessibility 100, best practices 96, SEO 90.
+- Stored data on 2026-12-06: 18,201 rows. `npm run snapshot` exported v2 split
+  files: `15,297,270` bytes in `recalls-index.json`, `6,209,187` bytes across 15
+  year-bucketed `details/*.json` files (`2012` to `2026`), and `413` bytes in
+  `meta.json` (down from `21,217,799` bytes in the single v1 `recalls.json` on
+  2026-12-05). `npm run snapshot:verify` confirmed 18,201 matching entries.
+- Search and index queries on 2026-12-06 after migration `0004` (`EXPLAIN (ANALYZE, BUFFERS)`
+  after `ANALYZE recalls`):
+  - Default newest-first page (`LIMIT 20`): `Index Scan using recalls_report_date_recall_number_idx`,
+    Execution Time 0.038 ms.
+  - `lower(classification) = lower('Class I')` count: `Index Scan using recalls_lower_classification_idx`,
+    Execution Time 5.278 ms.
+  - `lower(status) = lower('Completed')` (`LIMIT 20`): `Index Scan using recalls_lower_status_idx`,
+    Execution Time 1.748 ms.
+  - `semaglutide` drug summary subqueries: 13.352 ms (totals), 0.630 ms
+    (classification), 0.438 ms (status), 0.743 ms (top 5 recent).
+  - Earlier Phase 5 check on 2026-12-05 (`semaglutide` list query): Bitmap Index
+    Scan on `recalls_search_text_trgm_idx` with 60 matching rows, Planning Time
+    6.812 ms and Execution Time 1.479 ms.
+- Tests and coverage on 2026-12-06: `api` unit tests 133 passed (`npm run test:coverage`
+  66.96% statements, 67.47% lines), `api` integration tests 47 passed with
+  `npm run test:integration`, `web` tests 41 passed (`npm run test:coverage`
+  86.23% statements, 86% lines).
+- `npm audit` on 2026-12-06: 0 vulnerabilities in `api` (301 packages) and 0
+  vulnerabilities in `web` (202 packages).
+- Lighthouse 13.7.0 on 2026-12-06 against the deployed v1 GitHub Pages demo:
+  performance 75, accessibility 100, best practices 96, SEO 90.
+- Lighthouse 13.7.0 on 2026-12-06 against local `vite preview` (`http://127.0.0.1:4173/`,
+  v2 split snapshot): performance 98, accessibility 100, best practices 100,
+  SEO 91. Local preview scores reflect localhost serving without remote network
+  latency.
 - openFDA terms and limits were read on 2026-12-06 from
   https://open.fda.gov/terms/ and https://open.fda.gov/apis/authentication/.
 
