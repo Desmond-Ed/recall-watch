@@ -43,7 +43,7 @@ describe('createHttpRecallDataSource', () => {
 
     expect(fetchImpl).toHaveBeenCalledWith(
       'http://api.test/recalls?drug=Semaglutide&classification=Class+II&page=2&pageSize=20',
-      { headers: { Accept: 'application/json' } },
+      { headers: { Accept: 'application/json' }, signal: expect.any(AbortSignal) },
     );
     expect(page.recalls).toHaveLength(1);
     expect(page.pagination).toEqual(pagination);
@@ -60,6 +60,7 @@ describe('createHttpRecallDataSource', () => {
 
     expect(fetchImpl).toHaveBeenCalledWith('http://api.test/recalls/D-321%2F2016', {
       headers: { Accept: 'application/json' },
+      signal: expect.any(AbortSignal),
     });
   });
 
@@ -74,6 +75,7 @@ describe('createHttpRecallDataSource', () => {
 
     expect(fetchImpl).toHaveBeenCalledWith('http://api.test/drugs/semaglutide/summary', {
       headers: { Accept: 'application/json' },
+      signal: expect.any(AbortSignal),
     });
   });
 
@@ -129,9 +131,11 @@ describe('createHttpRecallDataSource', () => {
 
     expect(fetchImpl).toHaveBeenNthCalledWith(1, 'http://api.test/watchlist', {
       headers: { Accept: 'application/json', 'X-Client-Id': 'client-123' },
+      signal: expect.any(AbortSignal),
     });
     expect(fetchImpl).toHaveBeenNthCalledWith(2, 'http://api.test/recalls', {
       headers: { Accept: 'application/json' },
+      signal: expect.any(AbortSignal),
     });
   });
 
@@ -159,6 +163,7 @@ describe('createHttpRecallDataSource', () => {
         'X-Client-Id': 'client-123',
       },
       body: JSON.stringify({ drugTerm: 'semaglutide' }),
+      signal: expect.any(AbortSignal),
     });
     expect(result).toEqual(item);
   });
@@ -177,11 +182,12 @@ describe('createHttpRecallDataSource', () => {
     expect(fetchImpl).toHaveBeenCalledWith('http://api.test/watchlist/Metformin%20%2F%20ER', {
       method: 'DELETE',
       headers: { Accept: 'application/json', 'X-Client-Id': 'client-123' },
+      signal: expect.any(AbortSignal),
     });
   });
 
-  it('generates a client id and reuses the value stored in storage', async () => {
-    const store = new Map<string, string>();
+  it('generates a client id and replaces invalid stored values', async () => {
+    const store = new Map<string, string>([['recall-watch.client-id', 'invalid id with spaces']]);
     const storage = {
       getItem: (key: string) => store.get(key) ?? null,
       setItem: (key: string, value: string) => {
@@ -201,8 +207,44 @@ describe('createHttpRecallDataSource', () => {
     const firstHeaders = fetchImpl.mock.calls[0]?.[1]?.headers as Record<string, string>;
     const secondHeaders = fetchImpl.mock.calls[1]?.[1]?.headers as Record<string, string>;
     const generated = firstHeaders['X-Client-Id'];
-    expect(generated).toBeTruthy();
+    expect(generated).toMatch(/^[A-Za-z0-9._:-]{8,128}$/);
     expect(secondHeaders['X-Client-Id']).toBe(generated);
     expect(store.get('recall-watch.client-id')).toBe(generated);
+  });
+
+  it('propagates caller AbortSignal and forwards seenThrough on markWatchlistSeen', async () => {
+    const controller = new AbortController();
+    const fetchImpl = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.signal?.aborted) {
+        const error = new Error('Aborted');
+        error.name = 'AbortError';
+        throw error;
+      }
+      return jsonResponse(undefined, 204);
+    });
+
+    const dataSource = createHttpRecallDataSource({
+      baseUrl: 'http://api.test',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      clientId: 'client-123',
+      storage: null,
+    });
+
+    controller.abort();
+    await expect(dataSource.listRecalls({}, { signal: controller.signal })).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+
+    await dataSource.markWatchlistSeen('2026-04-01T00:00:00.000Z');
+    expect(fetchImpl).toHaveBeenLastCalledWith('http://api.test/watchlist/alerts/seen', {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'X-Client-Id': 'client-123',
+      },
+      body: JSON.stringify({ seenThrough: '2026-04-01T00:00:00.000Z' }),
+      signal: expect.any(AbortSignal),
+    });
   });
 });

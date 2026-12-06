@@ -1,5 +1,6 @@
-import type { RecallDataSource, RecallListQuery } from './RecallDataSource';
-import type { StorageLike } from './storage';
+import { HttpError } from './errors';
+import type { ReadRequestOptions, RecallDataSource, RecallListQuery } from './RecallDataSource';
+import { defaultStorage, type StorageLike } from './storage';
 import type {
   ApiErrorBody,
   DrugSummaryResponse,
@@ -10,37 +11,28 @@ import type {
   WatchlistListResponse,
 } from './types';
 
+export { HttpError };
+
 const DEFAULT_BASE_URL = '/api';
+const DEFAULT_TIMEOUT_MS = 15_000;
 const CLIENT_ID_STORAGE_KEY = 'recall-watch.client-id';
-
-export class HttpError extends Error {
-  readonly status: number;
-  readonly code: string | undefined;
-
-  constructor(message: string, status: number, code?: string) {
-    super(message);
-    this.name = 'HttpError';
-    this.status = status;
-    this.code = code;
-  }
-}
+const CLIENT_ID_PATTERN = /^[A-Za-z0-9._:-]{8,128}$/;
 
 export interface HttpRecallDataSourceOptions {
   baseUrl?: string;
   fetchImpl?: typeof fetch;
   clientId?: string;
   storage?: StorageLike | null;
-}
-
-function defaultStorage(): StorageLike | null {
-  try {
-    return typeof globalThis.localStorage === 'undefined' ? null : globalThis.localStorage;
-  } catch {
-    return null;
-  }
+  timeoutMs?: number;
 }
 
 function fallbackClientId(): string {
+  if (typeof globalThis.crypto?.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16);
+    globalThis.crypto.getRandomValues(bytes);
+    const hex = Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('');
+    return `web-${hex}`;
+  }
   const random = Math.random().toString(36).slice(2);
   return `web-${Date.now().toString(36)}-${random}`.slice(0, 128);
 }
@@ -56,7 +48,7 @@ function createClientIdResolver(
     }
     try {
       const stored = storage?.getItem(CLIENT_ID_STORAGE_KEY);
-      if (stored && stored.length >= 8) {
+      if (stored && CLIENT_ID_PATTERN.test(stored)) {
         cached = stored;
         return stored;
       }
@@ -74,6 +66,36 @@ function createClientIdResolver(
     }
     cached = generated;
     return generated;
+  };
+}
+
+function createRequestSignal(
+  timeoutMs: number,
+  callerSignal?: AbortSignal,
+): { signal: AbortSignal; cleanup: () => void } {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort();
+  }, timeoutMs);
+
+  const onCallerAbort = () => {
+    controller.abort();
+  };
+
+  if (callerSignal) {
+    if (callerSignal.aborted) {
+      controller.abort();
+    } else {
+      callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+    }
+  }
+
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      callerSignal?.removeEventListener('abort', onCallerAbort);
+    },
   };
 }
 
@@ -118,6 +140,7 @@ interface RequestOptions {
   method?: 'GET' | 'POST' | 'DELETE';
   body?: unknown;
   clientId?: boolean;
+  signal?: AbortSignal;
 }
 
 export function createHttpRecallDataSource(
@@ -127,6 +150,7 @@ export function createHttpRecallDataSource(
     options.baseUrl ?? (import.meta.env.VITE_API_BASE_URL?.trim() || DEFAULT_BASE_URL);
   const baseUrl = configuredBaseUrl.replace(/\/+$/, '');
   const fetchImpl = options.fetchImpl ?? fetch;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const resolveClientId = createClientIdResolver(
     options.clientId,
     options.storage === undefined ? defaultStorage() : options.storage,
@@ -141,7 +165,8 @@ export function createHttpRecallDataSource(
       headers['Content-Type'] = 'application/json';
     }
 
-    const init: RequestInit = { headers };
+    const { signal, cleanup } = createRequestSignal(timeoutMs, requestOptions.signal);
+    const init: RequestInit = { headers, signal };
     if (requestOptions.method && requestOptions.method !== 'GET') {
       init.method = requestOptions.method;
     }
@@ -149,12 +174,16 @@ export function createHttpRecallDataSource(
       init.body = JSON.stringify(requestOptions.body);
     }
 
-    const response = await fetchImpl(`${baseUrl}${path}`, init);
-    if (!response.ok) {
-      const { message, code } = await readErrorMessage(response);
-      throw new HttpError(message, response.status, code);
+    try {
+      const response = await fetchImpl(`${baseUrl}${path}`, init);
+      if (!response.ok) {
+        const { message, code } = await readErrorMessage(response);
+        throw new HttpError(message, response.status, code);
+      }
+      return response;
+    } finally {
+      cleanup();
     }
-    return response;
   }
 
   async function requestJson<T>(path: string, requestOptions: RequestOptions = {}): Promise<T> {
@@ -163,24 +192,31 @@ export function createHttpRecallDataSource(
   }
 
   return {
-    async listRecalls(query) {
-      const body = await requestJson<RecallListResponse>(`/recalls${buildQueryString(query)}`);
+    async listRecalls(query, readOptions?: ReadRequestOptions) {
+      const body = await requestJson<RecallListResponse>(`/recalls${buildQueryString(query)}`, {
+        signal: readOptions?.signal,
+      });
       return { recalls: body.data, pagination: body.pagination };
     },
-    async getRecall(recallNumber) {
+    async getRecall(recallNumber, readOptions?: ReadRequestOptions) {
       const body = await requestJson<RecallDetailResponse>(
         `/recalls/${encodeURIComponent(recallNumber)}`,
+        { signal: readOptions?.signal },
       );
       return body.data;
     },
-    async getDrugSummary(drug) {
+    async getDrugSummary(drug, readOptions?: ReadRequestOptions) {
       const body = await requestJson<DrugSummaryResponse>(
         `/drugs/${encodeURIComponent(drug.trim())}/summary`,
+        { signal: readOptions?.signal },
       );
       return body.data;
     },
-    async listWatchlist() {
-      const body = await requestJson<WatchlistListResponse>('/watchlist', { clientId: true });
+    async listWatchlist(readOptions?: ReadRequestOptions) {
+      const body = await requestJson<WatchlistListResponse>('/watchlist', {
+        clientId: true,
+        signal: readOptions?.signal,
+      });
       return body.data;
     },
     async addToWatchlist(drugTerm) {
@@ -197,17 +233,18 @@ export function createHttpRecallDataSource(
         clientId: true,
       });
     },
-    async getWatchlistAlerts() {
+    async getWatchlistAlerts(readOptions?: ReadRequestOptions) {
       const body = await requestJson<WatchlistAlertsResponse>('/watchlist/alerts', {
         clientId: true,
+        signal: readOptions?.signal,
       });
       return body.data;
     },
-    async markWatchlistSeen() {
+    async markWatchlistSeen(seenThrough?: string) {
       await send('/watchlist/alerts/seen', {
         method: 'POST',
         clientId: true,
-        body: {},
+        body: seenThrough ? { seenThrough } : {},
       });
     },
   };
