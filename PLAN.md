@@ -114,7 +114,7 @@ Node (current LTS), TypeScript strict, Express, Zod, pg with plain SQL, node-pg-
 - [x] 4.4 `.github/dependabot.yml` for npm (`api`) and GitHub Actions, weekly
 - [x] 4.5 README status badge, confirmed green on a pull request
 - [x] 4.6 Defend it: write the CI job steps list by hand first
-- [ ] Phase report and interview explanation done
+- [x] Phase report and interview explanation done
 
 ### Phase 5: Read API and contract
 
@@ -185,12 +185,13 @@ Node (current LTS), TypeScript strict, Express, Zod, pg with plain SQL, node-pg-
 - [x] 10.4 openFDA terms read and summarised accurately
 - [x] 10.5 Real Lighthouse score recorded with the date
 - [x] 10.6 `docs/PORTFOLIO.md`: summary, CV bullets with `[MEASURE: ...]` placeholders, change tracking challenge, spoken explanation, interview questions, limitations
-- [ ] 10.7 GitHub description and topics set. Pinning the repository on the profile is a manual UI step and is not done.
+- [x] 10.7 GitHub description and topics set and confirmed with `gh repo view`
+- [ ] Pin the repository on the GitHub profile. This is a manual web UI step. There is no official GitHub API for pinning a repository to a profile.
 - [x] Phase report done
 
 ## 8. After the build
 
 - [x] Real screenshots added to the README
 - [x] Any quoted number measured, with the command recorded
-- [ ] Every claim in `docs/PORTFOLIO.md` checked before it goes on a CV
-- [ ] Repo pinned on the GitHub profile
+- [x] Every claim in `docs/PORTFOLIO.md` checked on 2026-12-06 and tied to a measured value or a source
+- [ ] Repo pinned on the GitHub profile. Manual web UI step, not possible through the API.

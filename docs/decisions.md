@@ -413,3 +413,13 @@ Entries use this format:
 - **Decision:** Set the GitHub repository description and topics with `gh repo edit`. Leave pinning the repository on the profile as a manual step.
 - **Reason:** `gh repo edit` set the description and the topics drug-recalls, express, openfda, postgresql, react, rest-api, typescript and vite, and `gh repo view` confirmed them. The GitHub GraphQL mutation list has no mutation for pinning a repository. Pinning is a profile UI action, so the PIN is not done and is not claimed.
 - **Alternatives:** Guess at an undocumented pin API; claim the repository is pinned.
+
+- **Date:** 2026-12-06
+- **Decision:** Replace the `[MEASURE: ...]` placeholders in `docs/PORTFOLIO.md` with the values already recorded in this file, each with its command and date. Keep the note that every number is one run and must be re-measured before reuse.
+- **Reason:** The sync, snapshot, search plan, test counts and Lighthouse scores were all measured and recorded in earlier phases. Repeating them in the portfolio notes without the date or command would invite a false claim. The values are now traceable: full sync 2026-12-04, snapshot 2026-12-05, search plan 2026-12-05, tests and Lighthouse 2026-12-06.
+- **Alternatives:** Leave placeholders in the portfolio; quote numbers without their dates.
+
+- **Date:** 2026-12-06
+- **Decision:** Leave repository pinning as a manual profile step. Do not use an undocumented or community mutation.
+- **Reason:** The public GraphQL mutation list has no repository pin mutation. The only pin mutations are for issues, issue comments and environments. The REST API has no pin endpoint and `gh` has no pin command. A web search found the same conclusion and one unverified claim of an `addPinnedItem` mutation, which was not used. The repository description and topics were set and confirmed with `gh repo view`.
+- **Alternatives:** Call an undocumented endpoint and risk breaking or misreporting; claim the repository is pinned when it is not.

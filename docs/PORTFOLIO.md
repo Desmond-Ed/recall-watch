@@ -34,18 +34,25 @@ sync pipeline in GitHub Actions and hosted on GitHub Pages.
 - Hardened the API with security headers, a CORS allowlist, request ids, write
   rate limiting, secret redaction and graceful shutdown.
 
-Measurements to fill in before using a number:
+Measured values, with the command and date, before using a number:
 
-- Sync time for the full dataset: `[MEASURE: run npm run sync and record the
-  command and duration]`
-- Stored record count and snapshot size: `[MEASURE: run npm run snapshot and
-  record meta.json and file size]`
-- Search query plan and timing: `[MEASURE: run EXPLAIN ANALYZE on the search
-  query and record the plan]`
-- Test counts: `[MEASURE: run npm test and npm run test:integration and record
-  the passing counts]`
-- Lighthouse scores: `[MEASURE: run Lighthouse on the demo and record the date
-  and scores]`
+- Full sync on 2026-12-04: 18,202 fetched, 18,201 upserted, 1 skipped.
+  `Measure-Command { npm run sync }` reported 28.610 seconds on the local machine.
+  This is one run, not a general performance claim.
+- Stored data on 2026-12-05: 18,201 rows. `npm run snapshot` wrote
+  21,217,799 bytes of recall JSON. This is one run on that date.
+- Search query on 2026-12-05: `EXPLAIN (ANALYZE, BUFFERS)` chose a bitmap index
+  scan on `recalls_search_text_trgm_idx` with 60 matching rows, Planning Time
+  6.812 ms and Execution Time 1.479 ms for the list query.
+- Tests on 2026-12-06: `api` unit tests 113 passed, `api` integration tests 39
+  passed with `npm run test:integration`, `web` tests 31 passed.
+- Lighthouse 13.7.0 on 2026-12-06 against the deployed demo: performance 75,
+  accessibility 100, best practices 96, SEO 90.
+- openFDA terms and limits were read on 2026-12-06 from
+  https://open.fda.gov/terms/ and https://open.fda.gov/apis/authentication/.
+
+Do not turn any of these into a claim about another machine, network or dataset.
+Re-run the command and update the date before reusing a number.
 
 ## The hard part: change tracking
 
