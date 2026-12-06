@@ -7,6 +7,7 @@ import {
   validateBody,
   validateParams,
 } from '../middleware/validate.js';
+import { toIsoString } from '../recalls/present.js';
 import type { Queryable } from '../recalls/repository.js';
 import {
   addWatch,
@@ -91,8 +92,10 @@ export function createWatchlistRouter(db: Queryable, options: WatchlistRouterOpt
     const alerts = await getWatchlistAlertRows(db, getClientId(res));
     res.json({
       data: {
+        checkedAt: toIsoString(alerts.checkedAt),
         newRecalls: alerts.newRecalls.map(presentNewAlert),
         updatedRecalls: alerts.updatedRecalls.map(presentUpdatedAlert),
+        truncated: alerts.truncated,
       },
     });
   });
@@ -104,7 +107,7 @@ export function createWatchlistRouter(db: Queryable, options: WatchlistRouterOpt
     validateBody(markSeenBodySchema),
     async (_req, res) => {
       const body = getValidatedBody<MarkSeenBody>(res);
-      await markWatchlistSeen(db, getClientId(res), body.drugTerm);
+      await markWatchlistSeen(db, getClientId(res), body.drugTerm, body.seenThrough);
       res.status(204).end();
     },
   );

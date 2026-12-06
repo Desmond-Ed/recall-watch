@@ -1,8 +1,5 @@
 import { z } from 'zod';
-
-function blankToUndefined(value: unknown): unknown {
-  return typeof value === 'string' && value.trim() === '' ? undefined : value;
-}
+import { blankToUndefined } from '../lib/zodHelpers.js';
 
 const drugTermSchema = z.string().trim().min(1).max(200);
 
@@ -21,6 +18,7 @@ export type WatchlistTermParams = z.infer<typeof watchlistTermParamsSchema>;
 export const markSeenBodySchema = z
   .object({
     drugTerm: z.preprocess(blankToUndefined, drugTermSchema.optional()),
+    seenThrough: z.preprocess(blankToUndefined, z.iso.datetime({ offset: true }).optional()),
   })
   .default({});
 

@@ -1,4 +1,4 @@
-import type { Pool } from 'pg';
+import { isPool } from '../db/pool.js';
 import { AppError } from '../errors.js';
 import { drugSearchPattern, RECALL_LIST_COLUMNS, type RecallListRow } from '../recalls/queries.js';
 import type { Queryable } from '../recalls/repository.js';
@@ -13,7 +13,7 @@ export interface WatchlistRow {
 }
 
 export function normalizeDrugTerm(term: string): string {
-  return term.trim().toLowerCase();
+  return term.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
 export async function listWatchlist(db: Queryable, clientId: string): Promise<WatchlistRow[]> {
@@ -44,10 +44,6 @@ async function findWatch(
     [clientId, drugTerm],
   );
   return result.rows[0] ?? null;
-}
-
-function isPool(db: Queryable): db is Pool {
-  return typeof (db as Partial<Pool>).connect === 'function';
 }
 
 async function addWatchLocked(
@@ -133,14 +129,34 @@ export async function markWatchlistSeen(
   db: Queryable,
   clientId: string,
   term?: string,
+  seenThrough?: string,
 ): Promise<void> {
+  if (seenThrough === undefined) {
+    if (term === undefined) {
+      await db.query('UPDATE watchlist SET last_seen_at = now() WHERE client_id = $1', [clientId]);
+      return;
+    }
+    await db.query(
+      'UPDATE watchlist SET last_seen_at = now() WHERE client_id = $1 AND drug_term = $2',
+      [clientId, normalizeDrugTerm(term)],
+    );
+    return;
+  }
+
   if (term === undefined) {
-    await db.query('UPDATE watchlist SET last_seen_at = now() WHERE client_id = $1', [clientId]);
+    await db.query(
+      `UPDATE watchlist
+          SET last_seen_at = GREATEST(last_seen_at, LEAST($2::timestamptz, now()))
+        WHERE client_id = $1`,
+      [clientId, seenThrough],
+    );
     return;
   }
   await db.query(
-    'UPDATE watchlist SET last_seen_at = now() WHERE client_id = $1 AND drug_term = $2',
-    [clientId, normalizeDrugTerm(term)],
+    `UPDATE watchlist
+        SET last_seen_at = GREATEST(last_seen_at, LEAST($3::timestamptz, now()))
+      WHERE client_id = $1 AND drug_term = $2`,
+    [clientId, normalizeDrugTerm(term), seenThrough],
   );
 }
 
@@ -189,23 +205,37 @@ export interface UpdatedAlertRow extends RecallListRow {
 }
 
 export interface WatchlistAlertRows {
+  checkedAt: Date;
   newRecalls: NewAlertRow[];
   updatedRecalls: UpdatedAlertRow[];
+  truncated: {
+    newRecalls: boolean;
+    updatedRecalls: boolean;
+  };
 }
 
 export async function getWatchlistAlertRows(
   db: Queryable,
   clientId: string,
 ): Promise<WatchlistAlertRows> {
+  const nowResult = await db.query<{ checked_at: Date }>('SELECT now() AS checked_at');
+  const checkedAt = nowResult.rows[0]?.checked_at ?? new Date();
   const watched = toWatchedTerms(await listWatchlist(db, clientId));
   if (watched.length === 0) {
-    return { newRecalls: [], updatedRecalls: [] };
+    return {
+      checkedAt,
+      newRecalls: [],
+      updatedRecalls: [],
+      truncated: { newRecalls: false, updatedRecalls: false },
+    };
   }
 
   const { sql, params } = buildWatchedValues(watched);
-  const limitIndex = params.length + 1;
+  const checkedAtIndex = params.length + 1;
+  const limitIndex = params.length + 2;
+  const fetchLimit = MAX_ALERTS + 1;
 
-  const [newRecalls, updatedRecalls] = await Promise.all([
+  const [newResult, updatedResult] = await Promise.all([
     db.query<NewAlertRow>(
       `WITH watched (drug_term, search_pattern, last_seen_at) AS (VALUES ${sql})
        SELECT watched.drug_term, ${RECALL_LIST_COLUMNS}
@@ -213,9 +243,10 @@ export async function getWatchlistAlertRows(
          JOIN recalls
            ON recalls.search_text LIKE watched.search_pattern ESCAPE '\\'
           AND recalls.first_seen_at > watched.last_seen_at
+          AND recalls.first_seen_at <= $${checkedAtIndex}::timestamptz
         ORDER BY recalls.first_seen_at DESC, recalls.recall_number ASC
         LIMIT $${limitIndex}`,
-      [...params, MAX_ALERTS],
+      [...params, checkedAt, fetchLimit],
     ),
     db.query<UpdatedAlertRow>(
       `WITH watched (drug_term, search_pattern, last_seen_at) AS (VALUES ${sql})
@@ -234,11 +265,20 @@ export async function getWatchlistAlertRows(
          JOIN recall_changes AS changes
            ON changes.recall_number = recalls.recall_number
           AND changes.changed_at > watched.last_seen_at
+          AND changes.changed_at <= $${checkedAtIndex}::timestamptz
         ORDER BY changes.changed_at DESC, recalls.recall_number ASC
         LIMIT $${limitIndex}`,
-      [...params, MAX_ALERTS],
+      [...params, checkedAt, fetchLimit],
     ),
   ]);
 
-  return { newRecalls: newRecalls.rows, updatedRecalls: updatedRecalls.rows };
+  return {
+    checkedAt,
+    newRecalls: newResult.rows.slice(0, MAX_ALERTS),
+    updatedRecalls: updatedResult.rows.slice(0, MAX_ALERTS),
+    truncated: {
+      newRecalls: newResult.rows.length > MAX_ALERTS,
+      updatedRecalls: updatedResult.rows.length > MAX_ALERTS,
+    },
+  };
 }

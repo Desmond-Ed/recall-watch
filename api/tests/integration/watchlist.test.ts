@@ -291,6 +291,112 @@ describe('watch list alerts', () => {
     expect(seen.status).toBe(204);
 
     const after = await request(app).get('/watchlist/alerts').set('X-Client-Id', CLIENT_A);
-    expect(after.body.data).toEqual({ newRecalls: [], updatedRecalls: [] });
+    expect(after.body.data).toEqual({
+      checkedAt: expect.any(String),
+      newRecalls: [],
+      updatedRecalls: [],
+      truncated: { newRecalls: false, updatedRecalls: false },
+    });
+  });
+
+  it('collapses internal whitespace when adding and matching watched terms', async () => {
+    const added = await request(app)
+      .post('/watchlist')
+      .set('X-Client-Id', CLIENT_A)
+      .send({ drugTerm: '  Novo   Nordisk  ' });
+
+    expect(added.status).toBe(201);
+    expect(added.body.data.drugTerm).toBe('novo nordisk');
+  });
+
+  it('marks only one watched term as seen when drugTerm is provided', async () => {
+    await upsertRecalls(pool, [
+      semaglutideRecall('TERM-SEMA-1'),
+      {
+        ...semaglutideRecall('TERM-MET-1'),
+        searchText: 'metformin hydrochloride',
+        brandNames: ['Glucophage'],
+        genericNames: ['metformin'],
+      },
+    ]);
+    await request(app)
+      .post('/watchlist')
+      .set('X-Client-Id', CLIENT_A)
+      .send({ drugTerm: 'semaglutide' });
+    await request(app)
+      .post('/watchlist')
+      .set('X-Client-Id', CLIENT_A)
+      .send({ drugTerm: 'metformin' });
+    await pool.query(
+      "UPDATE watchlist SET last_seen_at = '2026-01-01T00:00:00Z' WHERE client_id = $1",
+      [CLIENT_A],
+    );
+    await pool.query(
+      "UPDATE recalls SET first_seen_at = '2026-01-02T00:00:00Z' WHERE recall_number IN ('TERM-SEMA-1', 'TERM-MET-1')",
+    );
+
+    const seen = await request(app)
+      .post('/watchlist/alerts/seen')
+      .set('X-Client-Id', CLIENT_A)
+      .send({ drugTerm: 'semaglutide' });
+    expect(seen.status).toBe(204);
+
+    const alerts = await request(app).get('/watchlist/alerts').set('X-Client-Id', CLIENT_A);
+    expect(alerts.status).toBe(200);
+    expect(alerts.body.data.newRecalls).toHaveLength(1);
+    expect(alerts.body.data.newRecalls[0].drugTerm).toBe('metformin');
+  });
+
+  it('preserves alerts arriving after checkedAt when seenThrough is sent', async () => {
+    await upsertRecalls(pool, [semaglutideRecall('CURSOR-BEFORE')]);
+    await request(app)
+      .post('/watchlist')
+      .set('X-Client-Id', CLIENT_A)
+      .send({ drugTerm: 'semaglutide' });
+    await pool.query(
+      "UPDATE watchlist SET last_seen_at = '2026-01-01T00:00:00Z' WHERE client_id = $1",
+      [CLIENT_A],
+    );
+    await pool.query(
+      "UPDATE recalls SET first_seen_at = '2026-01-02T00:00:00Z' WHERE recall_number = 'CURSOR-BEFORE'",
+    );
+
+    const firstAlerts = await request(app).get('/watchlist/alerts').set('X-Client-Id', CLIENT_A);
+    expect(firstAlerts.body.data.newRecalls).toHaveLength(1);
+    const checkedAt = firstAlerts.body.data.checkedAt as string;
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await upsertRecalls(pool, [semaglutideRecall('CURSOR-AFTER')]);
+
+    const seen = await request(app)
+      .post('/watchlist/alerts/seen')
+      .set('X-Client-Id', CLIENT_A)
+      .send({ seenThrough: checkedAt });
+    expect(seen.status).toBe(204);
+
+    const secondAlerts = await request(app).get('/watchlist/alerts').set('X-Client-Id', CLIENT_A);
+    expect(secondAlerts.body.data.newRecalls).toHaveLength(1);
+    expect(secondAlerts.body.data.newRecalls[0].recall.recallNumber).toBe('CURSOR-AFTER');
+  });
+
+  it('reports truncated metadata when more than 100 matching alerts exist', async () => {
+    const many = Array.from({ length: 101 }, (_, index) =>
+      semaglutideRecall(`MANY-${String(index).padStart(3, '0')}`),
+    );
+    await upsertRecalls(pool, many);
+    await request(app)
+      .post('/watchlist')
+      .set('X-Client-Id', CLIENT_A)
+      .send({ drugTerm: 'semaglutide' });
+    await pool.query(
+      "UPDATE watchlist SET last_seen_at = '2026-01-01T00:00:00Z' WHERE client_id = $1",
+      [CLIENT_A],
+    );
+    await pool.query("UPDATE recalls SET first_seen_at = '2026-01-02T00:00:00Z'");
+
+    const res = await request(app).get('/watchlist/alerts').set('X-Client-Id', CLIENT_A);
+    expect(res.status).toBe(200);
+    expect(res.body.data.newRecalls).toHaveLength(100);
+    expect(res.body.data.truncated).toEqual({ newRecalls: true, updatedRecalls: false });
   });
 });
