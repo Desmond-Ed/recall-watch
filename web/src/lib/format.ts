@@ -8,6 +8,10 @@ export function formatDate(value: string | null | undefined): string {
   return trimmed ? trimmed : 'Unknown date';
 }
 
+export function formatCount(value: number): string {
+  return new Intl.NumberFormat('en-US').format(value);
+}
+
 export function joinNames(names: string[] | null | undefined): string {
   if (!names) {
     return '';
