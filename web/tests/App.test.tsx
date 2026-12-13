@@ -192,6 +192,54 @@ describe('App search results', () => {
 
     expect(await screen.findByText('Static snapshot')).toBeInTheDocument();
     expect(screen.getByText(/generated 2026-12-05/)).toBeInTheDocument();
-    expect(screen.getByText(/18201 recalls/)).toBeInTheDocument();
+    expect(screen.getByText(/18,201 recalls/)).toBeInTheDocument();
+    expect(screen.getByText(/2012-06-20 to 2026-11-25/)).toBeInTheDocument();
+  });
+
+  it('supports sample search chips, active filter chip removal, and empty-state recovery', async () => {
+    const { dataSource, listRecalls } = createFakeDataSource();
+    listRecalls
+      .mockResolvedValueOnce(
+        makeRecallPage({
+          recalls: [
+            makeRecall({
+              recallNumber: 'D-CLASS1-2026',
+              classification: 'Class I',
+              status: 'Ongoing',
+            }),
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(makeRecallPage({ recalls: [], total: 0, totalPages: 0 }));
+
+    render(<App dataSource={dataSource} />);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: 'Class I: Ongoing' }));
+    expect(await screen.findByText('D-CLASS1-2026')).toBeInTheDocument();
+    expect(
+      screen.getByLabelText(
+        /Class I: High risk\. Reasonable probability of serious adverse health consequences/,
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Remove filter Status: Ongoing' }));
+    expect(await screen.findByText(/No recalls found/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByText(/Search by drug name/)).toBeInTheDocument();
+  });
+
+  it('renders medical disclaimer, openFDA non-endorsement notice, and GitHub link in the footer', () => {
+    const { dataSource } = createFakeDataSource();
+    render(<App dataSource={dataSource} />);
+
+    expect(screen.getByText(/This is an information tool, not medical advice/)).toBeInTheDocument();
+    expect(screen.getByText(/Not affiliated with or endorsed by the FDA/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'terms' })).toHaveAttribute(
+      'href',
+      'https://open.fda.gov/terms/',
+    );
+    expect(screen.getAllByRole('link', { name: 'GitHub' }).length).toBeGreaterThanOrEqual(2);
   });
 });
