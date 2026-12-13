@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RecallDataSource } from '../api/RecallDataSource';
 import type { DrugSummary } from '../api/types';
-import { displayValue, formatDate } from '../lib/format';
+import { formatCount, formatDate } from '../lib/format';
+import { SeverityBadge, StatusBadge } from './SeverityBadge';
 
 export interface DrugSummaryViewProps {
   dataSource: RecallDataSource;
@@ -13,6 +14,13 @@ export interface DrugSummaryViewProps {
 
 function isAbortError(cause: unknown): boolean {
   return cause instanceof Error && cause.name === 'AbortError';
+}
+
+function percentage(part: number, total: number): number {
+  if (total <= 0) {
+    return 0;
+  }
+  return Math.round((part / total) * 100);
 }
 
 export function DrugSummaryView({
@@ -101,7 +109,12 @@ export function DrugSummaryView({
         <button type="button" onClick={onBack}>
           Back to search
         </button>
-        <button type="button" disabled={watching} onClick={handleWatchDrug}>
+        <button
+          type="button"
+          className="button-primary"
+          disabled={watching}
+          onClick={handleWatchDrug}
+        >
           Watch this drug
         </button>
       </div>
@@ -119,9 +132,16 @@ export function DrugSummaryView({
         </div>
       )}
       {loading && (
-        <p className="hint" role="status">
-          Loading summary...
-        </p>
+        <div className="loading-section" aria-busy="true">
+          <p className="hint" role="status">
+            Loading summary...
+          </p>
+          <div className="skeleton-card" aria-hidden="true">
+            <span className="skeleton-line skeleton-w-50" />
+            <span className="skeleton-line skeleton-w-90" />
+            <span className="skeleton-line skeleton-w-70" />
+          </div>
+        </div>
       )}
       {error && (
         <div className="state-box state-error" role="alert">
@@ -133,30 +153,57 @@ export function DrugSummaryView({
       )}
       {summary && !loading && !error && (
         <>
-          <p>
-            {summary.total} matching recall(s). Report dates from{' '}
-            {formatDate(summary.earliestReportDate)} to {formatDate(summary.latestReportDate)}.
-          </p>
+          <div className="summary-stats" aria-label="Summary overview">
+            <div className="stat-card">
+              <span className="stat-label">Matching recalls</span>
+              <strong className="stat-value">{formatCount(summary.total)}</strong>
+            </div>
+            <div className="stat-card">
+              <span className="stat-label">Earliest report</span>
+              <strong className="stat-value">{formatDate(summary.earliestReportDate)}</strong>
+            </div>
+            <div className="stat-card">
+              <span className="stat-label">Latest report</span>
+              <strong className="stat-value">{formatDate(summary.latestReportDate)}</strong>
+            </div>
+          </div>
+
           <div className="summary-grid">
             <div>
               <h3>By classification</h3>
               {summary.byClassification.length === 0 ? (
                 <p className="hint">No classifications.</p>
               ) : (
-                <table>
+                <table className="breakdown-table">
                   <thead>
                     <tr>
                       <th scope="col">Classification</th>
-                      <th scope="col">Count</th>
+                      <th scope="col">Share</th>
+                      <th scope="col" className="num-col">
+                        Count
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
-                    {summary.byClassification.map((row) => (
-                      <tr key={row.classification ?? 'none'}>
-                        <td>{displayValue(row.classification)}</td>
-                        <td>{row.count}</td>
-                      </tr>
-                    ))}
+                    {summary.byClassification.map((row) => {
+                      const pct = percentage(row.count, summary.total);
+                      return (
+                        <tr key={row.classification ?? 'none'}>
+                          <td>
+                            <SeverityBadge classification={row.classification} />
+                          </td>
+                          <td>
+                            <div className="bar-cell">
+                              <div className="bar-track" aria-hidden="true">
+                                <div className="bar-fill" style={{ width: `${pct}%` }} />
+                              </div>
+                              <span className="bar-pct">{pct}%</span>
+                            </div>
+                          </td>
+                          <td className="num-col">{formatCount(row.count)}</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               )}
@@ -166,20 +213,36 @@ export function DrugSummaryView({
               {summary.byStatus.length === 0 ? (
                 <p className="hint">No statuses.</p>
               ) : (
-                <table>
+                <table className="breakdown-table">
                   <thead>
                     <tr>
                       <th scope="col">Status</th>
-                      <th scope="col">Count</th>
+                      <th scope="col">Share</th>
+                      <th scope="col" className="num-col">
+                        Count
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
-                    {summary.byStatus.map((row) => (
-                      <tr key={row.status ?? 'none'}>
-                        <td>{displayValue(row.status)}</td>
-                        <td>{row.count}</td>
-                      </tr>
-                    ))}
+                    {summary.byStatus.map((row) => {
+                      const pct = percentage(row.count, summary.total);
+                      return (
+                        <tr key={row.status ?? 'none'}>
+                          <td>
+                            <StatusBadge status={row.status} />
+                          </td>
+                          <td>
+                            <div className="bar-cell">
+                              <div className="bar-track" aria-hidden="true">
+                                <div className="bar-fill" style={{ width: `${pct}%` }} />
+                              </div>
+                              <span className="bar-pct">{pct}%</span>
+                            </div>
+                          </td>
+                          <td className="num-col">{formatCount(row.count)}</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               )}
@@ -192,9 +255,11 @@ export function DrugSummaryView({
             <ul className="recent-list">
               {summary.recentRecalls.map((recall) => (
                 <li key={recall.recallNumber}>
-                  <div>
-                    <strong>{recall.recallNumber}</strong> {displayValue(recall.classification)},{' '}
-                    {formatDate(recall.reportDate)}
+                  <div className="recent-item-info">
+                    <strong>{recall.recallNumber}</strong>
+                    <SeverityBadge classification={recall.classification} />
+                    <StatusBadge status={recall.status} />
+                    <span className="recent-item-date">{formatDate(recall.reportDate)}</span>
                   </div>
                   <button type="button" onClick={() => onOpenRecall(recall.recallNumber)}>
                     View recall

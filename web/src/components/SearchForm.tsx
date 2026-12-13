@@ -18,6 +18,23 @@ export const EMPTY_SEARCH_FILTERS: SearchFilters = {
   since: '',
 };
 
+export function filtersToQuery(filters: SearchFilters): RecallListQuery {
+  const query: RecallListQuery = { pageSize: 20 };
+  if (filters.drug.trim()) {
+    query.drug = filters.drug.trim();
+  }
+  if (filters.classification) {
+    query.classification = filters.classification;
+  }
+  if (filters.status) {
+    query.status = filters.status;
+  }
+  if (filters.since) {
+    query.since = filters.since;
+  }
+  return query;
+}
+
 export interface SearchFormProps {
   disabled?: boolean;
   filters?: SearchFilters;
@@ -47,20 +64,7 @@ export function SearchForm({
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const query: RecallListQuery = { pageSize: 20 };
-    if (filters.drug.trim()) {
-      query.drug = filters.drug.trim();
-    }
-    if (filters.classification) {
-      query.classification = filters.classification;
-    }
-    if (filters.status) {
-      query.status = filters.status;
-    }
-    if (filters.since) {
-      query.since = filters.since;
-    }
-    onSearch(query);
+    onSearch(filtersToQuery(filters));
   }
 
   function handleReset() {
@@ -84,49 +88,52 @@ export function SearchForm({
 
   return (
     <form className="search-form" onSubmit={handleSubmit} aria-label="Recall search">
-      <label className="field field-grow">
-        <span>Drug name</span>
-        <input
-          type="text"
-          value={filters.drug}
-          onChange={handleFieldChange('drug')}
-          placeholder="e.g. semaglutide"
-          maxLength={200}
-        />
-      </label>
-      <label className="field">
-        <span>Classification</span>
-        <select value={filters.classification} onChange={handleFieldChange('classification')}>
-          <option value="">Any</option>
-          {CLASSIFICATIONS.map((value) => (
-            <option key={value} value={value}>
-              {value}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="field">
-        <span>Status</span>
-        <select value={filters.status} onChange={handleFieldChange('status')}>
-          <option value="">Any</option>
-          {STATUSES.map((value) => (
-            <option key={value} value={value}>
-              {value}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="field">
-        <span>Reported on or after</span>
-        <input type="date" value={filters.since} onChange={handleFieldChange('since')} />
-      </label>
-      <div className="search-actions">
-        <button type="submit" className="button-primary" disabled={disabled}>
-          Search
-        </button>
-        <button type="button" onClick={handleReset} disabled={disabled || !hasFilters}>
-          Reset
-        </button>
+      <div className="search-form-grid">
+        <label className="field field-drug">
+          <span>Drug name</span>
+          <input
+            type="search"
+            value={filters.drug}
+            onChange={handleFieldChange('drug')}
+            placeholder="Brand, generic, firm, or description (e.g. semaglutide)"
+            maxLength={200}
+            autoComplete="off"
+          />
+        </label>
+        <label className="field">
+          <span>Classification</span>
+          <select value={filters.classification} onChange={handleFieldChange('classification')}>
+            <option value="">Any</option>
+            {CLASSIFICATIONS.map((value) => (
+              <option key={value} value={value}>
+                {value}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>Status</span>
+          <select value={filters.status} onChange={handleFieldChange('status')}>
+            <option value="">Any</option>
+            {STATUSES.map((value) => (
+              <option key={value} value={value}>
+                {value}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>Reported on or after</span>
+          <input type="date" value={filters.since} onChange={handleFieldChange('since')} />
+        </label>
+        <div className="search-actions">
+          <button type="submit" className="button-primary" disabled={disabled}>
+            Search
+          </button>
+          <button type="button" onClick={handleReset} disabled={disabled || !hasFilters}>
+            Reset
+          </button>
+        </div>
       </div>
     </form>
   );

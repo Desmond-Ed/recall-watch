@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RecallDataSource } from '../api/RecallDataSource';
 import type { RecallChangeField, WatchlistAlerts, WatchlistItem } from '../api/types';
 import { displayValue, formatDate } from '../lib/format';
+import { SeverityBadge } from './SeverityBadge';
 
 const FIELD_LABELS: Record<RecallChangeField, string> = {
   status: 'Status',
@@ -12,6 +13,7 @@ const FIELD_LABELS: Record<RecallChangeField, string> = {
 export interface WatchlistPanelProps {
   dataSource: RecallDataSource;
   onOpenRecall: (recallNumber: string) => void;
+  onSelectDrug?: (drugTerm: string) => void;
   isDemo?: boolean;
   refreshSignal?: number;
 }
@@ -23,6 +25,7 @@ function isAbortError(cause: unknown): boolean {
 export function WatchlistPanel({
   dataSource,
   onOpenRecall,
+  onSelectDrug,
   isDemo = false,
   refreshSignal = 0,
 }: WatchlistPanelProps) {
@@ -145,7 +148,15 @@ export function WatchlistPanel({
 
   return (
     <section aria-label="Watch list" className="watchlist">
-      <h2>Watch list</h2>
+      <div className="watchlist-header">
+        <div className="watchlist-title-group">
+          <h2>Watch list</h2>
+          <span className="badge badge-muted" aria-label={`${items.length} of 50 watched drugs`}>
+            {items.length} / 50
+          </span>
+        </div>
+        {isDemo && <span className="badge badge-muted">Local browser storage</span>}
+      </div>
       <p className="hint">
         {isDemo
           ? 'Recalls for drugs you follow. In static snapshot mode, your watch list is saved in browser localStorage and alerts are empty.'
@@ -163,6 +174,7 @@ export function WatchlistPanel({
             onChange={(event) => setTerm(event.target.value)}
             placeholder="e.g. semaglutide"
             maxLength={200}
+            autoComplete="off"
           />
           <button type="submit" disabled={busy || !term.trim()}>
             Add to watch list
@@ -205,9 +217,21 @@ export function WatchlistPanel({
         <ul className="watchlist-items">
           {items.map((item) => (
             <li key={item.drugTerm}>
-              <span>{item.drugTerm}</span>
+              {onSelectDrug ? (
+                <button
+                  type="button"
+                  className="watchlist-term-button"
+                  onClick={() => onSelectDrug(item.drugTerm)}
+                  title={`Search recalls for ${item.drugTerm}`}
+                >
+                  {item.drugTerm}
+                </button>
+              ) : (
+                <span className="watchlist-term-label">{item.drugTerm}</span>
+              )}
               <button
                 type="button"
+                className="watchlist-remove-button"
                 disabled={busy}
                 onClick={() => handleRemove(item.drugTerm)}
                 aria-label={`Stop watching ${item.drugTerm}`}
@@ -241,10 +265,13 @@ export function WatchlistPanel({
               <ul className="recent-list">
                 {alerts.newRecalls.map((alert) => (
                   <li key={`new-${alert.drugTerm}-${alert.recall.recallNumber}`}>
-                    <div>
-                      <strong>{alert.recall.recallNumber}</strong> {alert.drugTerm},{' '}
-                      {displayValue(alert.recall.classification)},{' '}
-                      {formatDate(alert.recall.reportDate)}
+                    <div className="recent-item-info">
+                      <strong>{alert.recall.recallNumber}</strong>
+                      <span>{alert.drugTerm}</span>
+                      <SeverityBadge classification={alert.recall.classification} />
+                      <span className="recent-item-date">
+                        {formatDate(alert.recall.reportDate)}
+                      </span>
                     </div>
                     <button
                       type="button"
@@ -267,9 +294,10 @@ export function WatchlistPanel({
                   <li
                     key={`updated-${alert.drugTerm}-${alert.recall.recallNumber}-${alert.changedAt}`}
                   >
-                    <div>
-                      <strong>{alert.recall.recallNumber}</strong> {alert.drugTerm},{' '}
-                      {displayValue(alert.recall.classification)}
+                    <div className="recent-item-info">
+                      <strong>{alert.recall.recallNumber}</strong>
+                      <span>{alert.drugTerm}</span>
+                      <SeverityBadge classification={alert.recall.classification} />
                     </div>
                     <ul className="watchlist-changes">
                       {alert.changes.map((change) => (
