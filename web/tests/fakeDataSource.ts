@@ -8,8 +8,13 @@ export const FAKE_WATCHLIST_ITEM: WatchlistItem = {
   lastSeenAt: '2026-01-01T00:00:00.000Z',
 };
 
+const EMPTY_RECALL_PAGE = {
+  recalls: [],
+  pagination: { page: 1, pageSize: 20, total: 0, totalPages: 0 },
+};
+
 export function createFakeDataSource() {
-  const listRecalls = vi.fn<RecallDataSource['listRecalls']>();
+  const listRecalls = vi.fn<RecallDataSource['listRecalls']>().mockResolvedValue(EMPTY_RECALL_PAGE);
   const getRecall = vi.fn<RecallDataSource['getRecall']>();
   const getDrugSummary = vi.fn<RecallDataSource['getDrugSummary']>();
   const listWatchlist = vi.fn<RecallDataSource['listWatchlist']>().mockResolvedValue([]);

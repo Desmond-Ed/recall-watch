@@ -15,11 +15,11 @@ describe('WatchlistPanel', () => {
 
     render(<WatchlistPanel dataSource={dataSource} onOpenRecall={() => {}} />);
 
-    expect(await screen.findByText('No drugs on your watch list yet.')).toBeInTheDocument();
+    expect(await screen.findByText(/No drugs saved yet/)).toBeInTheDocument();
 
     const user = userEvent.setup();
-    await user.type(screen.getByLabelText('Drug to watch'), '  metformin ');
-    await user.click(screen.getByRole('button', { name: 'Add to watch list' }));
+    await user.type(screen.getByLabelText('Track a drug or ingredient'), '  metformin ');
+    await user.click(screen.getByRole('button', { name: '+ Add' }));
 
     expect(addToWatchlist).toHaveBeenCalledWith('metformin');
     expect(await screen.findByText('metformin')).toBeInTheDocument();
@@ -36,7 +36,7 @@ describe('WatchlistPanel', () => {
     await user.click(await screen.findByRole('button', { name: 'Stop watching semaglutide' }));
 
     expect(removeFromWatchlist).toHaveBeenCalledWith('semaglutide');
-    expect(await screen.findByText('No drugs on your watch list yet.')).toBeInTheDocument();
+    expect(await screen.findByText(/No drugs saved yet/)).toBeInTheDocument();
   });
 
   it('shows new and updated alerts, passes checkedAt on mark seen, and shows truncation notice', async () => {
@@ -122,7 +122,7 @@ describe('WatchlistPanel', () => {
     render(<WatchlistPanel dataSource={dataSource} onOpenRecall={() => {}} />);
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Could not load the watch list. Network down',
+      'Could not load the watchlist. Network down',
     );
 
     const user = userEvent.setup();
@@ -131,13 +131,15 @@ describe('WatchlistPanel', () => {
     expect(await screen.findByText('semaglutide')).toBeInTheDocument();
   });
 
-  it('shows static snapshot copy in demo mode', async () => {
+  it('renders clean Saved Drug Watchlist framing without empty-alerts warning', async () => {
     const { dataSource } = createFakeDataSource();
 
     render(<WatchlistPanel dataSource={dataSource} isDemo onOpenRecall={() => {}} />);
 
     expect(
-      await screen.findByText(/saved in browser localStorage and alerts are empty/),
+      await screen.findByRole('heading', { name: 'Saved Drug Watchlist' }),
     ).toBeInTheDocument();
+    expect(screen.getByText('Saved in local browser storage')).toBeInTheDocument();
+    expect(screen.queryByText(/alerts are empty/i)).not.toBeInTheDocument();
   });
 });

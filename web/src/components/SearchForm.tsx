@@ -18,6 +18,21 @@ export const EMPTY_SEARCH_FILTERS: SearchFilters = {
   since: '',
 };
 
+export interface SampleSearch {
+  label: string;
+  filters: SearchFilters;
+}
+
+export const SAMPLE_SEARCHES: readonly SampleSearch[] = [
+  { label: 'semaglutide', filters: { ...EMPTY_SEARCH_FILTERS, drug: 'semaglutide' } },
+  { label: 'metformin', filters: { ...EMPTY_SEARCH_FILTERS, drug: 'metformin' } },
+  { label: 'ibuprofen', filters: { ...EMPTY_SEARCH_FILTERS, drug: 'ibuprofen' } },
+  {
+    label: 'Class I: Ongoing',
+    filters: { ...EMPTY_SEARCH_FILTERS, classification: 'Class I', status: 'Ongoing' },
+  },
+];
+
 export function filtersToQuery(filters: SearchFilters): RecallListQuery {
   const query: RecallListQuery = { pageSize: 20 };
   if (filters.drug.trim()) {
@@ -40,6 +55,7 @@ export interface SearchFormProps {
   filters?: SearchFilters;
   onFiltersChange?: (filters: SearchFilters) => void;
   onSearch: (query: RecallListQuery) => void;
+  onQuickSearch?: (filters: SearchFilters) => void;
   onReset?: () => void;
 }
 
@@ -48,6 +64,7 @@ export function SearchForm({
   filters: controlledFilters,
   onFiltersChange,
   onSearch,
+  onQuickSearch,
   onReset,
 }: SearchFormProps) {
   const [internalFilters, setInternalFilters] = useState<SearchFilters>(EMPTY_SEARCH_FILTERS);
@@ -95,7 +112,7 @@ export function SearchForm({
             type="search"
             value={filters.drug}
             onChange={handleFieldChange('drug')}
-            placeholder="Brand, generic, firm, or description (e.g. semaglutide)"
+            placeholder="Search drug name, firm, active ingredient (e.g. semaglutide)..."
             maxLength={200}
             autoComplete="off"
           />
@@ -135,6 +152,24 @@ export function SearchForm({
           </button>
         </div>
       </div>
+      {onQuickSearch && (
+        <div className="quick-searches" aria-label="Sample searches">
+          <span className="quick-searches-label">Quick filters:</span>
+          <div className="quick-searches-list">
+            {SAMPLE_SEARCHES.map((sample) => (
+              <button
+                key={sample.label}
+                type="button"
+                className="chip-button"
+                disabled={disabled}
+                onClick={() => onQuickSearch(sample.filters)}
+              >
+                {sample.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </form>
   );
 }

@@ -14,6 +14,7 @@ export interface WatchlistPanelProps {
   dataSource: RecallDataSource;
   onOpenRecall: (recallNumber: string) => void;
   onSelectDrug?: (drugTerm: string) => void;
+  onItemsChange?: (items: WatchlistItem[]) => void;
   isDemo?: boolean;
   refreshSignal?: number;
 }
@@ -26,7 +27,7 @@ export function WatchlistPanel({
   dataSource,
   onOpenRecall,
   onSelectDrug,
-  isDemo = false,
+  onItemsChange,
   refreshSignal = 0,
 }: WatchlistPanelProps) {
   const [items, setItems] = useState<WatchlistItem[]>([]);
@@ -59,8 +60,9 @@ export function WatchlistPanel({
       setLoadError(null);
       setItems(nextItems);
       setAlerts(nextAlerts);
+      onItemsChange?.(nextItems);
     },
-    [dataSource],
+    [dataSource, onItemsChange],
   );
 
   useEffect(() => {
@@ -147,24 +149,19 @@ export function WatchlistPanel({
   const isTruncated = Boolean(alerts.truncated?.newRecalls || alerts.truncated?.updatedRecalls);
 
   return (
-    <section aria-label="Watch list" className="watchlist">
+    <section aria-label="Saved Drug Watchlist" className="watchlist">
       <div className="watchlist-header">
         <div className="watchlist-title-group">
-          <h2>Watch list</h2>
+          <h2>Saved Drug Watchlist</h2>
           <span className="badge badge-muted" aria-label={`${items.length} of 50 watched drugs`}>
             {items.length} / 50
           </span>
         </div>
-        {isDemo && <span className="badge badge-muted">Local browser storage</span>}
       </div>
-      <p className="hint">
-        {isDemo
-          ? 'Recalls for drugs you follow. In static snapshot mode, your watch list is saved in browser localStorage and alerts are empty.'
-          : 'Recalls for drugs you follow. The watch list is stored against an anonymous browser id, not an account.'}
-      </p>
+      <p className="watchlist-subtitle">Saved in local browser storage</p>
 
       <form className="watchlist-form" onSubmit={handleAdd}>
-        <label htmlFor="watchlist-term">Drug to watch</label>
+        <label htmlFor="watchlist-term">Track a drug or ingredient</label>
         <div className="watchlist-form-row">
           <input
             id="watchlist-term"
@@ -177,14 +174,14 @@ export function WatchlistPanel({
             autoComplete="off"
           />
           <button type="submit" disabled={busy || !term.trim()}>
-            Add to watch list
+            + Add
           </button>
         </div>
       </form>
 
       {loading && (
         <p className="hint" role="status">
-          Loading watch list...
+          Loading watchlist...
         </p>
       )}
 
@@ -196,7 +193,7 @@ export function WatchlistPanel({
 
       {loadError && (
         <div className="state-box state-error" role="alert">
-          <p>Could not load the watch list. {loadError}</p>
+          <p>Could not load the watchlist. {loadError}</p>
           <button type="button" onClick={() => setAttempt((current) => current + 1)}>
             Retry
           </button>
@@ -205,12 +202,14 @@ export function WatchlistPanel({
 
       {actionError && (
         <div className="state-box state-error" role="alert">
-          <p>Could not update the watch list. {actionError}</p>
+          <p>Could not update the watchlist. {actionError}</p>
         </div>
       )}
 
       {!loading && !loadError && items.length === 0 && (
-        <p className="hint">No drugs on your watch list yet.</p>
+        <p className="hint">
+          No drugs saved yet. Use + Add to Watchlist on any recall card or enter a drug name above.
+        </p>
       )}
 
       {items.length > 0 && (

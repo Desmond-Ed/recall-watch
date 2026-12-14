@@ -11,19 +11,19 @@ export const CLASSIFICATION_DEFINITIONS: readonly ClassificationDefinition[] = [
   {
     code: 'Class I',
     level: 1,
-    shortRisk: 'High risk',
+    shortRisk: 'High Risk',
     description: 'Reasonable probability of serious adverse health consequences or death.',
   },
   {
     code: 'Class II',
     level: 2,
-    shortRisk: 'Moderate risk',
+    shortRisk: 'Moderate Risk',
     description: 'May cause temporary or medically reversible adverse health consequences.',
   },
   {
     code: 'Class III',
     level: 3,
-    shortRisk: 'Low risk',
+    shortRisk: 'Low Risk',
     description: 'Not likely to cause adverse health consequences.',
   },
 ];

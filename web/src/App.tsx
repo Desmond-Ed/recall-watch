@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { RecallDataSource } from './api/RecallDataSource';
 import { httpRecallDataSource } from './api/httpRecallDataSource';
-import type { SnapshotInfo } from './api/types';
+import type { SnapshotInfo, WatchlistItem } from './api/types';
 import { DrugSummaryView } from './components/DrugSummaryView';
 import { RecallDetailView } from './components/RecallDetailView';
 import { RecallResults } from './components/RecallResults';
@@ -12,8 +12,8 @@ import {
   type SearchFilters,
 } from './components/SearchForm';
 import { WatchlistPanel } from './components/WatchlistPanel';
-import { useRecalls } from './hooks/useRecalls';
-import { formatCount } from './lib/format';
+import { useCriticalRecalls, useRecalls } from './hooks/useRecalls';
+import { formatCount, formatSnapshotDate } from './lib/format';
 import { parseHash, viewToHash, type View } from './lib/hashRoute';
 
 export interface AppProps {
@@ -22,13 +22,19 @@ export interface AppProps {
 
 type DetailReturnTarget = { name: 'search' } | { name: 'summary'; drug: string };
 
+function normalizeWatchTerm(term: string): string {
+  return term.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
 export function App({ dataSource = httpRecallDataSource }: AppProps) {
   const [view, setView] = useState<View>(() => parseHash(window.location.hash));
   const [detailReturnTo, setDetailReturnTo] = useState<DetailReturnTarget>({ name: 'search' });
   const [filters, setFilters] = useState<SearchFilters>(EMPTY_SEARCH_FILTERS);
   const [snapshotInfo, setSnapshotInfo] = useState<SnapshotInfo | null>(null);
   const [watchlistRefreshSignal, setWatchlistRefreshSignal] = useState(0);
+  const [watchedTerms, setWatchedTerms] = useState<ReadonlySet<string>>(() => new Set());
   const recalls = useRecalls(dataSource);
+  const criticalRecalls = useCriticalRecalls(dataSource);
   const activeDrug = recalls.submittedQuery?.drug;
 
   const navigate = useCallback((nextView: View, returnTo?: DetailReturnTarget) => {
@@ -73,7 +79,7 @@ export function App({ dataSource = httpRecallDataSource }: AppProps) {
         }
       })
       .catch(() => {
-        // A missing snapshot banner must not stop the app from working.
+        // A missing snapshot header pill must not stop the app from working.
       });
     return () => {
       cancelled = true;
@@ -122,9 +128,37 @@ export function App({ dataSource = httpRecallDataSource }: AppProps) {
     [recalls],
   );
 
+  const handleWatchlistItemsChange = useCallback((items: WatchlistItem[]) => {
+    setWatchedTerms(new Set(items.map((item) => normalizeWatchTerm(item.drugTerm))));
+  }, []);
+
+  const handleAddToWatchlist = useCallback(
+    (drugTerm: string) => {
+      const trimmed = drugTerm.trim();
+      if (!trimmed) {
+        return;
+      }
+      void dataSource
+        .addToWatchlist(trimmed)
+        .then(() => {
+          setWatchedTerms((current) => {
+            const next = new Set(current);
+            next.add(normalizeWatchTerm(trimmed));
+            return next;
+          });
+          setWatchlistRefreshSignal((current) => current + 1);
+        })
+        .catch(() => {
+          // Watchlist errors are surfaced in the watchlist panel when interacted with directly.
+        });
+    },
+    [dataSource],
+  );
+
   const detailBackLabel = detailReturnTo.name === 'summary' ? 'Back to summary' : 'Back to search';
-  const snapshotDate = snapshotInfo ? snapshotInfo.generatedAt.slice(0, 10) : null;
-  const hasDateSpan = Boolean(snapshotInfo?.earliestReportDate && snapshotInfo?.latestReportDate);
+  const statusPillText = snapshotInfo
+    ? `openFDA Dataset Snapshot: ${formatSnapshotDate(snapshotInfo.generatedAt)} · ${formatCount(snapshotInfo.recordCount)} Recalls · Updated Weekly`
+    : 'openFDA Drug Enforcement Dataset · Updated Weekly';
 
   return (
     <div className="app">
@@ -134,24 +168,32 @@ export function App({ dataSource = httpRecallDataSource }: AppProps) {
 
       <header className="app-header">
         <div className="app-brand">
-          <div className="app-brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 32 32" width="28" height="28" focusable="false">
-              <rect width="32" height="32" rx="7" fill="currentColor" />
-              <path d="M16 8v16M8 16h16" stroke="#ffffff" strokeWidth="3.6" strokeLinecap="round" />
-            </svg>
-          </div>
+          <img
+            src="./logo.png"
+            alt=""
+            className="app-brand-logo"
+            width={38}
+            height={38}
+            aria-hidden="true"
+          />
           <div>
             <h1>recall-watch</h1>
-            <p>Search drug recall records from the free openFDA drug enforcement dataset.</p>
+            <p className="app-subtitle">openFDA Drug Recall Explorer</p>
           </div>
         </div>
+
+        <div className="header-status-pill" role="status">
+          <span className="header-status-dot" aria-hidden="true" />
+          <span>{statusPillText}</span>
+        </div>
+
         <nav className="header-links" aria-label="Project links">
           <a
             href="https://github.com/Desmond-Ed/recall-watch"
             target="_blank"
             rel="noreferrer noopener"
           >
-            GitHub
+            GitHub ↗
           </a>
           <a
             href="https://open.fda.gov/apis/drug/enforcement/"
@@ -164,60 +206,55 @@ export function App({ dataSource = httpRecallDataSource }: AppProps) {
       </header>
 
       <main id="main-content" className="app-main">
-        {snapshotInfo && snapshotDate && (
-          <div className="snapshot-banner" role="status">
-            <div className="snapshot-banner-main">
-              <span className="snapshot-pill">Static snapshot</span>
-              <span>
-                As of <strong>{snapshotDate}</strong> (generated {snapshotDate}) with{' '}
-                <strong>{formatCount(snapshotInfo.recordCount)} recalls</strong>.
-                {hasDateSpan && (
-                  <>
-                    {' '}
-                    Report dates: {snapshotInfo.earliestReportDate} to{' '}
-                    {snapshotInfo.latestReportDate}.
-                  </>
-                )}{' '}
-                Updated weekly. It is not live data.
-              </span>
-            </div>
-          </div>
-        )}
-
         <div className="search-pane" hidden={view.name !== 'search'}>
           <SearchForm
             disabled={recalls.state === 'loading'}
             filters={filters}
             onFiltersChange={setFilters}
             onSearch={recalls.search}
+            onQuickSearch={handleQuickSearch}
             onReset={recalls.reset}
           />
-          <RecallResults
-            state={recalls.state}
-            result={recalls.result}
-            error={recalls.error}
-            submittedQuery={recalls.submittedQuery}
-            activeDrug={activeDrug}
-            isDemo={snapshotInfo !== null}
-            onRetry={recalls.retry}
-            onPageChange={recalls.goToPage}
-            onOpenRecall={(recallNumber) =>
-              navigate({ name: 'detail', recallNumber }, { name: 'search' })
-            }
-            onOpenDrugSummary={(drug) => navigate({ name: 'summary', drug })}
-            onQuickSearch={handleQuickSearch}
-            onRemoveFilter={handleRemoveFilter}
-            onReset={handleReset}
-          />
-          <WatchlistPanel
-            dataSource={dataSource}
-            isDemo={snapshotInfo !== null}
-            refreshSignal={watchlistRefreshSignal}
-            onSelectDrug={handleSelectWatchedDrug}
-            onOpenRecall={(recallNumber) =>
-              navigate({ name: 'detail', recallNumber }, { name: 'search' })
-            }
-          />
+
+          <div className="workspace-grid">
+            <div className="workspace-primary">
+              <RecallResults
+                state={recalls.state}
+                result={recalls.result}
+                error={recalls.error}
+                submittedQuery={recalls.submittedQuery}
+                activeDrug={activeDrug}
+                criticalRecalls={criticalRecalls.recalls}
+                criticalState={criticalRecalls.state}
+                criticalError={criticalRecalls.error}
+                watchedTerms={watchedTerms}
+                onRetry={recalls.retry}
+                onRetryCritical={criticalRecalls.retry}
+                onPageChange={recalls.goToPage}
+                onOpenRecall={(recallNumber) =>
+                  navigate({ name: 'detail', recallNumber }, { name: 'search' })
+                }
+                onAddToWatchlist={handleAddToWatchlist}
+                onOpenDrugSummary={(drug) => navigate({ name: 'summary', drug })}
+                onQuickSearch={handleQuickSearch}
+                onRemoveFilter={handleRemoveFilter}
+                onReset={handleReset}
+              />
+            </div>
+
+            <aside className="watchlist-sidebar">
+              <WatchlistPanel
+                dataSource={dataSource}
+                isDemo={snapshotInfo !== null}
+                refreshSignal={watchlistRefreshSignal}
+                onSelectDrug={handleSelectWatchedDrug}
+                onItemsChange={handleWatchlistItemsChange}
+                onOpenRecall={(recallNumber) =>
+                  navigate({ name: 'detail', recallNumber }, { name: 'search' })
+                }
+              />
+            </aside>
+          </div>
         </div>
 
         {view.name === 'detail' && (

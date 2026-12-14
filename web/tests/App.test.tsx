@@ -19,14 +19,41 @@ async function searchForDrug(drug: string) {
 }
 
 describe('App search results', () => {
-  it('renders matching recalls after a search', async () => {
+  it('auto-loads recent ongoing Class I and Class II recalls on initial load', async () => {
     const { dataSource, listRecalls } = createFakeDataSource();
     listRecalls.mockResolvedValue(
-      makeRecallPage({ recalls: [makeRecall({ recallNumber: 'D-9999-2026' })] }),
+      makeRecallPage({
+        recalls: [
+          makeRecall({ recallNumber: 'D-CRIT-1', classification: 'Class I', status: 'Ongoing' }),
+          makeRecall({ recallNumber: 'D-CRIT-2', classification: 'Class II', status: 'Ongoing' }),
+          makeRecall({ recallNumber: 'D-LOW-3', classification: 'Class III', status: 'Ongoing' }),
+        ],
+      }),
     );
 
     render(<App dataSource={dataSource} />);
-    await searchForDrug('semaglutide');
+
+    expect(
+      screen.getByRole('heading', { name: 'Recent Critical Drug Recalls (Class I & II)' }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText('D-CRIT-1')).toBeInTheDocument();
+    expect(screen.getByText('D-CRIT-2')).toBeInTheDocument();
+    expect(screen.queryByText('D-LOW-3')).not.toBeInTheDocument();
+    expect(listRecalls).toHaveBeenCalledWith(
+      { status: 'Ongoing', pageSize: 50 },
+      { signal: expect.any(AbortSignal) },
+    );
+  });
+
+  it('renders matching recalls after a search and supports adding a recall to the watchlist', async () => {
+    const { dataSource, listRecalls, addToWatchlist } = createFakeDataSource();
+    listRecalls.mockResolvedValue(
+      makeRecallPage({ recalls: [makeRecall({ recallNumber: 'D-9999-2026' })] }),
+    );
+    addToWatchlist.mockResolvedValue(makeWatchlistItem({ drugTerm: 'semaglutide' }));
+
+    render(<App dataSource={dataSource} />);
+    const user = await searchForDrug('semaglutide');
 
     expect(await screen.findByText('D-9999-2026')).toBeInTheDocument();
     expect(screen.getByText('Example Pharma')).toBeInTheDocument();
@@ -38,6 +65,9 @@ describe('App search results', () => {
       },
       { signal: expect.any(AbortSignal) },
     );
+
+    await user.click(screen.getByRole('button', { name: 'Add semaglutide to Watchlist' }));
+    expect(addToWatchlist).toHaveBeenCalledWith('semaglutide');
   });
 
   it('shows an empty state when no recalls match', async () => {
@@ -52,10 +82,12 @@ describe('App search results', () => {
 
   it('shows an error with a retry that reloads results', async () => {
     const { dataSource, listRecalls } = createFakeDataSource();
-    listRecalls.mockRejectedValueOnce(new Error('Server exploded'));
-    listRecalls.mockResolvedValueOnce(
-      makeRecallPage({ recalls: [makeRecall({ recallNumber: 'D-2222-2026' })] }),
-    );
+    listRecalls
+      .mockResolvedValueOnce(makeRecallPage({ recalls: [], total: 0, totalPages: 0 }))
+      .mockRejectedValueOnce(new Error('Server exploded'))
+      .mockResolvedValueOnce(
+        makeRecallPage({ recalls: [makeRecall({ recallNumber: 'D-2222-2026' })] }),
+      );
 
     render(<App dataSource={dataSource} />);
     const user = await searchForDrug('semaglutide');
@@ -64,7 +96,7 @@ describe('App search results', () => {
     await user.click(screen.getByRole('button', { name: 'Retry' }));
 
     expect(await screen.findByText('D-2222-2026')).toBeInTheDocument();
-    expect(listRecalls).toHaveBeenCalledTimes(2);
+    expect(listRecalls).toHaveBeenCalledTimes(3);
   });
 
   it('requests the next page when Next is clicked', async () => {
@@ -112,7 +144,9 @@ describe('App search results', () => {
 
     await user.click(screen.getByRole('button', { name: 'Reset' }));
     expect(screen.getByLabelText('Drug name')).toHaveValue('');
-    expect(screen.getByText(/Search by drug name/)).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Recent Critical Drug Recalls (Class I & II)' }),
+    ).toBeInTheDocument();
   });
 
   it('opens a recall from drug summary, watches the drug, and returns to the summary', async () => {
@@ -179,26 +213,28 @@ describe('App search results', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows a static snapshot banner when the data source reports one', async () => {
+  it('shows a quiet dataset status pill in the header when snapshot info is available', async () => {
     const { dataSource } = createFakeDataSource();
     dataSource.getSnapshotInfo = vi.fn().mockResolvedValue({
-      generatedAt: '2026-12-05T06:00:00.000Z',
-      recordCount: 18201,
+      generatedAt: '2026-12-13T06:00:00.000Z',
+      recordCount: 18204,
       earliestReportDate: '2012-06-20',
       latestReportDate: '2026-11-25',
     });
 
     render(<App dataSource={dataSource} />);
 
-    expect(await screen.findByText('Static snapshot')).toBeInTheDocument();
-    expect(screen.getByText(/generated 2026-12-05/)).toBeInTheDocument();
-    expect(screen.getByText(/18,201 recalls/)).toBeInTheDocument();
-    expect(screen.getByText(/2012-06-20 to 2026-11-25/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        'openFDA Dataset Snapshot: Dec 13, 2026 · 18,204 Recalls · Updated Weekly',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('supports sample search chips, active filter chip removal, and empty-state recovery', async () => {
     const { dataSource, listRecalls } = createFakeDataSource();
     listRecalls
+      .mockResolvedValueOnce(makeRecallPage({ recalls: [], total: 0, totalPages: 0 }))
       .mockResolvedValueOnce(
         makeRecallPage({
           recalls: [
@@ -218,16 +254,18 @@ describe('App search results', () => {
     await user.click(screen.getByRole('button', { name: 'Class I: Ongoing' }));
     expect(await screen.findByText('D-CLASS1-2026')).toBeInTheDocument();
     expect(
-      screen.getByLabelText(
-        /Class I: High risk\. Reasonable probability of serious adverse health consequences/,
-      ),
-    ).toBeInTheDocument();
+      screen.getAllByLabelText(
+        /Class I: High Risk\. Reasonable probability of serious adverse health consequences/,
+      ).length,
+    ).toBeGreaterThanOrEqual(1);
 
     await user.click(screen.getByRole('button', { name: 'Remove filter Status: Ongoing' }));
     expect(await screen.findByText(/No recalls found/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
-    expect(screen.getByText(/Search by drug name/)).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Recent Critical Drug Recalls (Class I & II)' }),
+    ).toBeInTheDocument();
   });
 
   it('renders medical disclaimer, openFDA non-endorsement notice, and GitHub link in the footer', () => {
@@ -240,6 +278,7 @@ describe('App search results', () => {
       'href',
       'https://open.fda.gov/terms/',
     );
-    expect(screen.getAllByRole('link', { name: 'GitHub' }).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByRole('link', { name: 'GitHub ↗' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'GitHub' })).toBeInTheDocument();
   });
 });
